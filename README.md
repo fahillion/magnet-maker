@@ -4,7 +4,8 @@ Turns a picture or some text into a 3D-printable fridge magnet: a base in one co
 raised (or inlaid) on top in up to 10 colors, and round pockets on the back for glued-in magnets.
 Our own take on the idea behind paid online "fridge magnet builder" tools; nothing copied.
 
-- Runs entirely in the browser (one `index.html`, three.js 0.170 vendored in `vendor/`, MIT).
+- Runs entirely in the browser: `index.html` + `app.css` (dark UI), `app.js` (steps, 3D preview, pocket editor, exports),
+  `engine.js` (artwork to meshes). three.js 0.170 vendored in `vendor/` (MIT).
 - Hosted LAN-only on AI02: http://192.168.0.78/magnets/ (portal nginx, `services/portal/site/magnets/`).
 - Local test: `python -m http.server 8765 --directory MagnetMaker` (preview entry `magnetmaker`).
 
@@ -13,10 +14,14 @@ Our own take on the idea behind paid online "fridge magnet builder" tools; nothi
 1. Picture: downscaled, white background flood-filled away (optional), colors reduced with k-means,
    specks below the clean-up size merged into neighbors. Text: rendered with a system font, outline
    bands grown with a distance transform.
-2. Everything is rasterized onto a grid of about 420 cells across the longest side; the outside shape
-   (follow artwork + border, circle, rounded rectangle) is a mask on the same grid.
+2. Everything is rasterized onto a grid of about 420 cells across the longest side. The outside shape is a
+   mask on the same grid: Silhouette (the artwork's own outline with its background flood-filled away, holes
+   filled, grown by the border) or a fixed outline (rectangle, square, circle, oval, hexagon, octagon, heart,
+   star, shield, badge, cloud) with the artwork fitted inside. "Round the corners" is a morphological close +
+   open of that mask, so it rounds any shape, including silhouettes.
 3. Each mask is traced with marching squares, simplified, triangulated (earcut) and extruded into a
-   closed, watertight mesh. The base gets the magnet pockets cut into its bottom face.
+   closed, watertight mesh. Color masks are opened and closed with a 3x3 kernel first, so no feature or
+   gap is thinner than 3 cells (which would leave open mesh edges after simplifying). The base gets the magnet pockets cut into its bottom face.
 4. Exports: Bambu Studio 3MF (one object, one part per color, each part on its own filament slot;
    identical colors share a slot), a single-color STL, a zip of one STL per filament, and a fit-test disc.
 

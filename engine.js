@@ -1,0 +1,478 @@
+// Magnet Maker geometry engine: artwork -> label grid -> masks -> watertight meshes. All lengths in mm.
+import * as THREE from 'three';
+
+export const hex2rgb = h => [parseInt(h.slice(1,3),16), parseInt(h.slice(3,5),16), parseInt(h.slice(5,7),16)];
+export const rgb2hex = c => '#' + c.map(v => Math.round(Math.max(0, Math.min(255, v))).toString(16).padStart(2,'0')).join('');
+
+// ------------------------------------------------------------------ shapes
+// Outline polygons (y up). 'rect' and 'oval' follow the artwork's proportions; 'silhouette' is the artwork itself.
+export const SHAPES = [
+  { id: 'silhouette', label: 'Silhouette' },
+  { id: 'rect', label: 'Rectangle' },
+  { id: 'square', label: 'Square' },
+  { id: 'circle', label: 'Circle' },
+  { id: 'oval', label: 'Oval' },
+  { id: 'hexagon', label: 'Hexagon' },
+  { id: 'octagon', label: 'Octagon' },
+  { id: 'heart', label: 'Heart' },
+  { id: 'star', label: 'Star' },
+  { id: 'shield', label: 'Shield' },
+  { id: 'badge', label: 'Badge' },
+  { id: 'cloud', label: 'Cloud' },
+];
+export function rawShape(id, asp = 1.4) {
+  const P = [], TAU = Math.PI * 2;
+  const ngon = (n, start) => { for (let i = 0; i < n; i++) { const t = start + i / n * TAU; P.push([Math.cos(t), Math.sin(t)]); } };
+  switch (id) {
+    case 'circle': ngon(160, 0); break;
+    case 'oval': for (let i = 0; i < 160; i++) { const t = i / 160 * TAU; P.push([asp * Math.cos(t), Math.sin(t)]); } break;
+    case 'rect': P.push([-asp, -1], [asp, -1], [asp, 1], [-asp, 1]); break;
+    case 'square': P.push([-1, -1], [1, -1], [1, 1], [-1, 1]); break;
+    case 'hexagon': ngon(6, 0); break;
+    case 'octagon': ngon(8, Math.PI / 8); break;
+    case 'star': for (let i = 0; i < 10; i++) { const t = Math.PI / 2 + i / 10 * TAU, r = i % 2 ? 0.5 : 1; P.push([r * Math.cos(t), r * Math.sin(t)]); } break;
+    case 'heart': for (let i = 0; i < 200; i++) { const t = i / 200 * TAU; P.push([16 * Math.sin(t) ** 3, 13 * Math.cos(t) - 5 * Math.cos(2*t) - 2 * Math.cos(3*t) - Math.cos(4*t)]); } break;
+    case 'badge': for (let i = 0; i < 320; i++) { const t = i / 320 * TAU, r = 1 + 0.055 * Math.cos(16 * t); P.push([r * Math.cos(t), r * Math.sin(t)]); } break;
+    case 'cloud': { // union of bumps sampled as a radial-ish outline
+      for (let i = 0; i < 240; i++) { const t = i / 240 * TAU; const r = 1 + 0.12 * Math.abs(Math.sin(3.5 * t)) ** 0.6; P.push([1.35 * r * Math.cos(t), 0.85 * r * Math.sin(t)]); } break; }
+    case 'shield': { // right half from the top middle down to the point, then mirrored
+      const R = [];
+      for (let i = 0; i <= 12; i++) { const x = i / 12; R.push([x, 0.9 + 0.1 * x * x]); }           // top edge dips in the middle
+      for (let i = 1; i <= 8; i++) R.push([1, 1 - i * 0.0875]);                                   // straight side down to y 0.3
+      for (let i = 1; i <= 30; i++) { const t = i / 30, u = 1 - t;                               // curve to the point
+        R.push([u*u * 1 + 2*u*t * 1 + t*t * 0, u*u * 0.3 + 2*u*t * -0.55 + t*t * -1.25]); }
+      P.push(...R, ...R.slice(1, -1).reverse().map(([x, y]) => [-x, y]));
+      break; }
+  }
+  return P;
+}
+export function shapeOutline(id, size, asp) { // scaled so the longest side = size, bbox centered
+  const P = rawShape(id, asp);
+  let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+  for (const [x, y] of P) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
+  const s = size / Math.max(x1 - x0, y1 - y0), cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+  return { pts: P.map(([x, y]) => [(x - cx) * s, (y - cy) * s]), W: (x1 - x0) * s, H: (y1 - y0) * s };
+}
+
+// ------------------------------------------------------------------ image helpers
+export function floodBackground(d, w, h, tol) { // near-white or transparent pixels connected to the edge -> transparent
+  const lim = 255 - tol, seen = new Uint8Array(w*h), st = [];
+  const ok = i => d[i*4+3] < 128 || (d[i*4] >= lim && d[i*4+1] >= lim && d[i*4+2] >= lim);
+  for (let x = 0; x < w; x++) st.push(x, (h-1)*w + x);
+  for (let y = 0; y < h; y++) st.push(y*w, y*w + w-1);
+  while (st.length) {
+    const i = st.pop(); if (seen[i] || !ok(i)) continue;
+    seen[i] = 1; d[i*4+3] = 0;
+    const x = i % w, y = (i / w) | 0;
+    if (x > 0) st.push(i-1); if (x < w-1) st.push(i+1); if (y > 0) st.push(i-w); if (y < h-1) st.push(i+w);
+  }
+}
+function rng(seed) { return () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+export function cdist(a, i, c) { const dr = a[i]-c[0], dg = a[i+1]-c[1], db = a[i+2]-c[2]; return 2*dr*dr + 4*dg*dg + 3*db*db; }
+function kmeans(px, n, k) {
+  const r = rng(12345), C = [[px[0], px[1], px[2]]], dmin = new Float64Array(n).fill(Infinity);
+  while (C.length < k) {
+    let sum = 0; const c = C[C.length-1];
+    for (let i = 0; i < n; i++) { const d = cdist(px, i*3, c); if (d < dmin[i]) dmin[i] = d; sum += dmin[i]; }
+    if (sum === 0) break;
+    let t = r() * sum, j = 0; for (; j < n-1; j++) { t -= dmin[j]; if (t <= 0) break; }
+    C.push([px[j*3], px[j*3+1], px[j*3+2]]);
+  }
+  const lab = new Int32Array(n);
+  for (let it = 0; it < 16; it++) {
+    const acc = C.map(() => [0,0,0,0]);
+    for (let i = 0; i < n; i++) {
+      let b = 0, bd = Infinity; for (let c = 0; c < C.length; c++) { const d = cdist(px, i*3, C[c]); if (d < bd) { bd = d; b = c; } }
+      lab[i] = b; const a = acc[b]; a[0] += px[i*3]; a[1] += px[i*3+1]; a[2] += px[i*3+2]; a[3]++;
+    }
+    for (let c = 0; c < C.length; c++) if (acc[c][3]) C[c] = [acc[c][0]/acc[c][3], acc[c][1]/acc[c][3], acc[c][2]/acc[c][3]];
+  }
+  const cnt = new Array(C.length).fill(0); for (let i = 0; i < n; i++) cnt[lab[i]]++;
+  return C.map((c, i) => ({ c, n: cnt[i] })).filter(o => o.n > 0).sort((a, b) => b.n - a.n).map(o => o.c);
+}
+let picCache = { key: null };
+export function prepPicture(S) {
+  const key = [S.imgVer, S.removeWhite, S.whiteTol, S.ncolors].join('|');
+  if (picCache.key === key) return picCache;
+  const img = S.img, nw = img.naturalWidth, nh = img.naturalHeight;
+  const sc = Math.min(1, 260 / Math.max(nw, nh));
+  const w = Math.max(1, Math.round(nw*sc)), h = Math.max(1, Math.round(nh*sc));
+  const cx = new OffscreenCanvas(w, h).getContext('2d', { willReadFrequently: true });
+  cx.drawImage(img, 0, 0, w, h);
+  const d = cx.getImageData(0, 0, w, h).data;
+  // crop box: what is left after removing the plain background (always, so a silhouette has no empty margin)
+  const dd = new Uint8ClampedArray(d); floodBackground(dd, w, h, S.whiteTol);
+  let x0 = w, y0 = h, x1 = -1, y1 = -1;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (dd[(y*w+x)*4+3] >= 128) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+  if (x1 < 0) { x0 = 0; y0 = 0; x1 = w-1; y1 = h-1; }
+  const src = S.removeWhite ? dd : d;
+  let n = 0; for (let i = 0; i < w*h; i++) if (src[i*4+3] >= 128) n++;
+  if (n === 0) { picCache = { key, empty: true }; return picCache; }
+  const px = new Float32Array(n*3); let j = 0;
+  for (let i = 0; i < w*h; i++) if (src[i*4+3] >= 128) { px[j++] = src[i*4]; px[j++] = src[i*4+1]; px[j++] = src[i*4+2]; }
+  const centers = kmeans(px, n, S.ncolors);
+  const crop = { sx: Math.max(0, (x0 - 0.5) / sc), sy: Math.max(0, (y0 - 0.5) / sc) };
+  crop.sw = Math.min(nw - crop.sx, (x1 - x0 + 2) / sc); crop.sh = Math.min(nh - crop.sy, (y1 - y0 + 2) / sc);
+  picCache = { key, centers, crop, aspect: crop.sw / crop.sh, fresh: true };
+  return picCache;
+}
+const FONTS = {
+  block: '900 PX "Arial Black", "Segoe UI Black", sans-serif',
+  narrow: 'bold PX "Arial Narrow", "Bahnschrift SemiBold Condensed", Impact, sans-serif',
+  serif: 'bold PX Georgia, "Times New Roman", serif',
+  round: 'bold PX "Arial Rounded MT Bold", "Comic Sans MS", sans-serif',
+  script: 'bold PX "Segoe Script", "Brush Script MT", cursive',
+};
+function fontSpec(S, px) { const f = S.font === 'custom' ? `bold PX "${(S.customFont || 'Arial').replace(/"/g, '')}", sans-serif` : FONTS[S.font]; return f.replace('PX', px + 'px'); }
+export function prepText(S) {
+  const lines = S.text.split('\n'); if (!S.text.trim()) return { empty: true };
+  const px = 200, lh = px * 1.12;
+  const m = new OffscreenCanvas(10, 10).getContext('2d'); m.font = fontSpec(S, px);
+  const wmax = Math.max(...lines.map(l => m.measureText(l).width));
+  const cw = Math.ceil(wmax + px), ch = Math.ceil(lh * lines.length + px);
+  const cv = new OffscreenCanvas(cw, ch), cx = cv.getContext('2d', { willReadFrequently: true });
+  cx.font = fontSpec(S, px); cx.textAlign = 'center'; cx.textBaseline = 'middle'; cx.fillStyle = '#000';
+  lines.forEach((l, i) => cx.fillText(l, cw/2, px/2 + lh*(i + 0.5)));
+  const d = cx.getImageData(0, 0, cw, ch).data;
+  let x0 = cw, y0 = ch, x1 = -1, y1 = -1;
+  for (let y = 0; y < ch; y++) for (let x = 0; x < cw; x++) if (d[(y*cw+x)*4+3] >= 128) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+  if (x1 < 0) return { empty: true };
+  return { canvas: cv, crop: { sx: x0, sy: y0, sw: x1-x0+1, sh: y1-y0+1 }, aspect: (x1-x0+1)/(y1-y0+1) };
+}
+
+// ------------------------------------------------------------------ grid morphology
+function dt1d(f, n, d, v, z) {
+  let k = 0; v[0] = 0; z[0] = -Infinity; z[1] = Infinity;
+  for (let q = 1; q < n; q++) {
+    let s = ((f[q] + q*q) - (f[v[k]] + v[k]*v[k])) / (2*q - 2*v[k]);
+    while (s <= z[k]) { k--; s = ((f[q] + q*q) - (f[v[k]] + v[k]*v[k])) / (2*q - 2*v[k]); }
+    k++; v[k] = q; z[k] = s; z[k+1] = Infinity;
+  }
+  k = 0;
+  for (let q = 0; q < n; q++) { while (z[k+1] < q) k++; const r = q - v[k]; d[q] = r*r + f[v[k]]; }
+}
+export function edt(src, w, h) { // squared distance (cells) to the nearest truthy cell
+  const INF = 1e10, out = new Float64Array(w*h), n = Math.max(w, h);
+  const f = new Float64Array(n), d = new Float64Array(n), v = new Int32Array(n), z = new Float64Array(n+1);
+  for (let i = 0; i < w*h; i++) out[i] = src[i] ? 0 : INF;
+  for (let x = 0; x < w; x++) { for (let y = 0; y < h; y++) f[y] = out[y*w+x]; dt1d(f, h, d, v, z); for (let y = 0; y < h; y++) out[y*w+x] = d[y]; }
+  for (let y = 0; y < h; y++) { for (let x = 0; x < w; x++) f[x] = out[y*w+x]; dt1d(f, w, d, v, z); for (let x = 0; x < w; x++) out[y*w+x] = d[x]; }
+  return out;
+}
+function dilate(m, w, h, rc) { if (rc <= 0) return m; const d = edt(m, w, h), r2 = rc*rc, o = new Uint8Array(w*h); for (let i = 0; i < w*h; i++) o[i] = d[i] <= r2 ? 1 : 0; return o; }
+function erode(m, w, h, rc) { if (rc <= 0) return m; const inv = new Uint8Array(w*h); for (let i = 0; i < w*h; i++) inv[i] = m[i] ? 0 : 1; const d = edt(inv, w, h), r2 = rc*rc, o = new Uint8Array(w*h); for (let i = 0; i < w*h; i++) o[i] = d[i] > r2 ? 1 : 0; return o; }
+function roundMask(m, w, h, rc) { if (rc < 0.5) return m; return dilate(erode(erode(dilate(m, w, h, rc), w, h, rc), w, h, rc), w, h, rc); } // close, then open
+export function fillHoles(m, w, h) {
+  const out = new Uint8Array(w*h), st = [];
+  for (let x = 0; x < w; x++) st.push(x, (h-1)*w + x); for (let y = 0; y < h; y++) st.push(y*w, y*w + w-1);
+  while (st.length) { const i = st.pop(); if (out[i] || m[i]) continue; out[i] = 1; const x = i % w, y = (i/w)|0;
+    if (x > 0) st.push(i-1); if (x < w-1) st.push(i+1); if (y > 0) st.push(i-w); if (y < h-1) st.push(i+w); }
+  for (let i = 0; i < w*h; i++) out[i] = out[i] ? 0 : 1;
+  return out;
+}
+function modeFilter(L, w, h) {
+  const out = new Int16Array(L), cnt = new Map();
+  for (let y = 1; y < h-1; y++) for (let x = 1; x < w-1; x++) {
+    cnt.clear(); let best = L[y*w+x], bn = 0;
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const v = L[(y+dy)*w + x+dx]; cnt.set(v, (cnt.get(v) || 0) + 1); }
+    for (const [v, c] of cnt) if (c > bn || (c === bn && v === L[y*w+x])) { bn = c; best = v; }
+    if (bn >= 5) out[y*w+x] = best;
+  }
+  return out;
+}
+function removeIslands(L, w, h, minCells) {
+  if (minCells < 2) return;
+  const comp = new Int32Array(w*h).fill(-1); let id = 0; const q = [];
+  const nb = i => { const x = i % w, y = (i/w)|0; return [x > 0 ? i-1 : -1, x < w-1 ? i+1 : -1, y > 0 ? i-w : -1, y < h-1 ? i+w : -1]; };
+  for (let s = 0; s < w*h; s++) {
+    if (comp[s] >= 0) continue;
+    const lab = L[s]; q.length = 0; q.push(s); comp[s] = id; let touches = false; const cells = [];
+    while (q.length) {
+      const i = q.pop(); cells.push(i); const x = i % w, y = (i/w)|0;
+      if (x === 0 || y === 0 || x === w-1 || y === h-1) touches = true;
+      for (const j of nb(i)) if (j >= 0 && comp[j] < 0 && L[j] === lab) { comp[j] = id; q.push(j); }
+    }
+    if (cells.length < minCells && !(lab < 0 && touches)) {
+      const votes = new Map();
+      for (const i of cells) for (const j of nb(i)) if (j >= 0 && L[j] !== lab) votes.set(L[j], (votes.get(L[j]) || 0) + 1);
+      let best = lab, bn = 0; for (const [v, c] of votes) if (c > bn) { bn = c; best = v; }
+      for (const i of cells) L[i] = best;
+    }
+    id++;
+  }
+}
+function ero3(m, w, h) { const e = new Uint8Array(w*h); for (let y = 1; y < h-1; y++) for (let x = 1; x < w-1; x++) { let all = 1; for (let dy = -1; dy <= 1 && all; dy++) for (let dx = -1; dx <= 1; dx++) if (!m[(y+dy)*w + x+dx]) { all = 0; break; } e[y*w+x] = all; } return e; }
+function dil3(m, w, h) { const o = new Uint8Array(w*h); for (let y = 1; y < h-1; y++) for (let x = 1; x < w-1; x++) { let any = 0; for (let dy = -1; dy <= 1 && !any; dy++) for (let dx = -1; dx <= 1; dx++) if (m[(y+dy)*w + x+dx]) { any = 1; break; } o[y*w+x] = any; } return o; }
+// Open (drop slivers too thin to print) then close (fill gaps too thin to print): every feature and gap is then
+// at least 3 cells wide, so simplified outlines can never touch each other (which would leave open mesh edges).
+function openMask(m, w, h) { return ero3(dil3(dil3(ero3(m, w, h), w, h), w, h), w, h); }
+
+// ------------------------------------------------------------------ marching squares -> polygons (mm)
+const EDGE_PT = [[.5,0],[1,.5],[.5,1],[0,.5]], CORNER = [[0,0],[1,0],[1,1],[0,1]], CBIT = [8,4,2,1], EDGE_CORNERS = [[0,1],[1,2],[2,3],[3,0]];
+const SEGS = {1:[[2,3]],2:[[1,2]],3:[[1,3]],4:[[0,1]],5:[[0,1],[2,3]],6:[[0,2]],7:[[0,3]],8:[[0,3]],9:[[0,2]],10:[[0,3],[1,2]],11:[[0,1]],12:[[1,3]],13:[[1,2]],14:[[2,3]]};
+const CASES = {};
+for (const c in SEGS) CASES[c] = SEGS[c].map(([a, b]) => {
+  const ins = [...EDGE_CORNERS[a], ...EDGE_CORNERS[b]].find(k => c & CBIT[k]);
+  const A = EDGE_PT[a], B = EDGE_PT[b], P = CORNER[ins];
+  return (B[0]-A[0])*(P[1]-A[1]) - (B[1]-A[1])*(P[0]-A[0]) > 0 ? [a, b] : [b, a];
+});
+function traceRings(mask, w, h) {
+  const W2 = w + 2, next = new Int32Array(W2*(h+2)*2).fill(-1);
+  const at = (x, y) => (x >= 0 && y >= 0 && x < w && y < h && mask[y*w+x]) ? 1 : 0;
+  const key = (cx, cy, t) => ((cy+1)*W2 + (cx+1))*2 + t;
+  const ek = (x, y, e) => e === 0 ? key(x, y, 0) : e === 2 ? key(x, y+1, 0) : e === 3 ? key(x, y, 1) : key(x+1, y, 1);
+  const starts = [];
+  for (let y = -1; y < h; y++) for (let x = -1; x < w; x++) {
+    const c = at(x,y)*8 + at(x+1,y)*4 + at(x+1,y+1)*2 + at(x,y+1);
+    if (c === 0 || c === 15) continue;
+    for (const [a, b] of CASES[c]) { const s = ek(x, y, a); next[s] = ek(x, y, b); starts.push(s); }
+  }
+  const pt = k => { const t = k & 1, r = k >> 1, cx = r % W2 - 1, cy = ((r / W2) | 0) - 1; return t ? [cx, cy + .5] : [cx + .5, cy]; };
+  const rings = [];
+  for (const s of starts) {
+    if (next[s] < 0) continue;
+    const ring = []; let k = s;
+    while (k >= 0 && next[k] >= 0) { ring.push(pt(k)); const n = next[k]; next[k] = -1; k = n; }
+    if (ring.length >= 3) rings.push(ring);
+  }
+  return rings;
+}
+export function area(r) { let a = 0; for (let i = 0, j = r.length-1; i < r.length; j = i++) a += (r[j][0] - r[i][0]) * (r[j][1] + r[i][1]); return a / 2; }
+function dpOpen(pts, tol) {
+  const keep = new Uint8Array(pts.length); keep[0] = keep[pts.length-1] = 1; const st = [[0, pts.length-1]];
+  while (st.length) {
+    const [a, b] = st.pop(); const A = pts[a], B = pts[b]; const dx = B[0]-A[0], dy = B[1]-A[1], L = Math.hypot(dx, dy) || 1e-9;
+    let md = -1, mi = -1;
+    for (let i = a+1; i < b; i++) { const d = Math.abs(dy*(pts[i][0]-A[0]) - dx*(pts[i][1]-A[1])) / L; if (d > md) { md = d; mi = i; } }
+    if (md > tol) { keep[mi] = 1; st.push([a, mi], [mi, b]); }
+  }
+  return pts.filter((_, i) => keep[i]);
+}
+function simplifyRing(r, tol) {
+  if (r.length < 8) return r;
+  let far = 0, fd = -1; for (let i = 1; i < r.length; i++) { const d = (r[i][0]-r[0][0])**2 + (r[i][1]-r[0][1])**2; if (d > fd) { fd = d; far = i; } }
+  const a = dpOpen(r.slice(0, far+1), tol), b = dpOpen(r.slice(far).concat([r[0]]), tol);
+  return a.concat(b.slice(1, -1));
+}
+function chaikin(r, n) { for (let k = 0; k < n; k++) { const o = []; for (let i = 0; i < r.length; i++) { const p = r[i], q = r[(i+1) % r.length]; o.push([.75*p[0]+.25*q[0], .75*p[1]+.25*q[1]], [.25*p[0]+.75*q[0], .25*p[1]+.75*q[1]]); } r = o; } return r; }
+function cleanRing(r) { // drop near-duplicate and collinear points (they make zero-area triangles)
+  let changed = true;
+  while (changed && r.length > 3) {
+    changed = false; const o = [];
+    for (let i = 0; i < r.length; i++) {
+      const a = o.length ? o[o.length-1] : r[r.length-1], b = r[i], c = r[(i+1) % r.length];
+      const dx = c[0]-a[0], dy = c[1]-a[1], L = Math.hypot(dx, dy);
+      const dev = L > 1e-9 ? Math.abs(dx*(b[1]-a[1]) - dy*(b[0]-a[0])) / L : 0;
+      if (Math.hypot(b[0]-a[0], b[1]-a[1]) < 2e-3 || dev < 2e-4) { changed = true; continue; }
+      o.push(b);
+    }
+    r = o;
+  }
+  return r;
+}
+export function inPoly(p, r) { let c = false; for (let i = 0, j = r.length-1; i < r.length; j = i++) { if (((r[i][1] > p[1]) !== (r[j][1] > p[1])) && (p[0] < (r[j][0]-r[i][0]) * (p[1]-r[i][1]) / (r[j][1]-r[i][1]) + r[i][0])) c = !c; } return c; }
+function maskToPolys(mask, G, smooth) {
+  const { w, h, cell } = G;
+  if (!smooth) mask = openMask(mask, w, h);
+  let rings = traceRings(mask, w, h).map(r => {
+    let s = simplifyRing(r, 0.35).map(([x, y]) => [(x + 0.5 - w/2) * cell, -(y + 0.5 - h/2) * cell]);
+    if (smooth) s = chaikin(s, 2);
+    return cleanRing(s);
+  }).filter(r => r.length >= 3 && Math.abs(area(r)) > cell*cell*1.5);
+  if (!rings.length) return [];
+  const big = rings.reduce((a, b) => Math.abs(area(b)) > Math.abs(area(a)) ? b : a);
+  const outerSign = Math.sign(area(big)), outers = [], holes = [];
+  for (const r of rings) { const a = area(r); if (Math.sign(a) === outerSign) outers.push({ r: a > 0 ? r : r.reverse(), a: Math.abs(a), holes: [] }); else holes.push(a < 0 ? r : r.reverse()); }
+  for (const o of outers) { let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity; for (const p of o.r) { x0 = Math.min(x0, p[0]); x1 = Math.max(x1, p[0]); y0 = Math.min(y0, p[1]); y1 = Math.max(y1, p[1]); } o.bb = [x0, y0, x1, y1]; }
+  for (const hr of holes) {
+    const p = hr[0]; let best = null;
+    for (const o of outers) { if (p[0] < o.bb[0] || p[0] > o.bb[2] || p[1] < o.bb[1] || p[1] > o.bb[3]) continue; if ((!best || o.a < best.a) && inPoly(p, o.r)) best = o; }
+    if (best) best.holes.push(hr);
+  }
+  return outers.map(o => ({ outer: o.r, holes: o.holes }));
+}
+
+// ------------------------------------------------------------------ meshes
+export class Mesh {
+  constructor() { this.v = []; this.f = []; this.map = new Map(); }
+  vi(x, y, z) { const k = x.toFixed(4) + ',' + y.toFixed(4) + ',' + z.toFixed(4); let i = this.map.get(k); if (i === undefined) { i = this.v.length / 3; this.v.push(x, y, z); this.map.set(k, i); } return i; }
+  tri(a, b, c) { if (a !== b && b !== c && a !== c) this.f.push(a, b, c); }
+}
+function cap(M, outer, holes, z, up) {
+  const pts = outer.concat(...holes);
+  const tris = THREE.ShapeUtils.triangulateShape(outer.map(p => new THREE.Vector2(p[0], p[1])), holes.map(hh => hh.map(p => new THREE.Vector2(p[0], p[1]))));
+  let tot = 0; // earcut winds every triangle the same way; orient them all at once
+  for (const [a, b, c] of tris) { const A = pts[a], B = pts[b], C = pts[c]; tot += (B[0]-A[0])*(C[1]-A[1]) - (B[1]-A[1])*(C[0]-A[0]); }
+  const keep = (tot > 0) === up;
+  for (const [a, b, c] of tris) {
+    const ia = M.vi(pts[a][0], pts[a][1], z), ib = M.vi(pts[b][0], pts[b][1], z), ic = M.vi(pts[c][0], pts[c][1], z);
+    if (keep) M.tri(ia, ib, ic); else M.tri(ia, ic, ib);
+  }
+}
+function walls(M, ring, z0, z1) { // ring CCW for outer, CW for hole: normals point away from material
+  for (let i = 0; i < ring.length; i++) {
+    const a = ring[i], b = ring[(i+1) % ring.length];
+    const a0 = M.vi(a[0], a[1], z0), b0 = M.vi(b[0], b[1], z0), b1 = M.vi(b[0], b[1], z1), a1 = M.vi(a[0], a[1], z1);
+    M.tri(a0, b0, b1); M.tri(a0, b1, a1);
+  }
+}
+export function prism(M, polys, z0, z1) { for (const p of polys) { cap(M, p.outer, p.holes, z1, true); cap(M, p.outer, p.holes, z0, false); walls(M, p.outer, z0, z1); p.holes.forEach(hh => walls(M, hh, z0, z1)); } }
+export function circleRing(cx, cy, r, n = 64, cw = false) { const o = []; for (let i = 0; i < n; i++) { const t = (cw ? -1 : 1) * i / n * Math.PI * 2; o.push([cx + r*Math.cos(t), cy + r*Math.sin(t)]); } return o; }
+export function basePrism(M, polys, T, pockets, pd) {
+  for (const p of polys) {
+    const mine = pockets.filter(k => inPoly([k.x, k.y], p.outer)).map(k => circleRing(k.x, k.y, k.r, 64, true));
+    cap(M, p.outer, p.holes, T, true);
+    cap(M, p.outer, p.holes.concat(mine), 0, false);
+    walls(M, p.outer, 0, T); p.holes.forEach(hh => walls(M, hh, 0, T));
+    for (const ring of mine) { walls(M, ring, 0, pd); cap(M, ring.slice().reverse(), [], pd, false); }
+  }
+}
+
+// ------------------------------------------------------------------ the model
+export function palette(S) {
+  if (S.mode === 'text') return S.textColors.slice(0, S.bands + 1).map((hex, i) => ({ hex, raised: true, name: i ? 'Band ' + i : 'Letters' }));
+  const P = picCache.centers || [];
+  return P.map((c, i) => { const e = S.picEdits[i] || {}; return { hex: e.hex || rgb2hex(c), raised: e.raised !== false, name: 'Color ' + (i+1), auto: rgb2hex(c) }; });
+}
+function fitInShape(poly, H, a, e, b, size) { // biggest art (height k) whose box + border fits inside the outline
+  const fits = (k, cy) => {
+    const hx = (a*k + 2*e) / 2 + b, hy = (k + 2*e) / 2 + b, n = 24;
+    for (let i = 0; i <= n; i++) { const t = -1 + 2*i/n;
+      for (const p of [[t*hx, cy + hy], [t*hx, cy - hy], [hx, cy + t*hy], [-hx, cy + t*hy]]) if (!inPoly(p, poly)) return false; }
+    return true;
+  };
+  let best = { k: 0, cy: 0 };
+  for (let j = -4; j <= 4; j++) {
+    const cy = j * 0.04 * H; let lo = 0, hi = size;
+    if (!fits(1e-3, cy)) continue;
+    for (let it = 0; it < 28; it++) { const m = (lo + hi) / 2; if (fits(m, cy)) lo = m; else hi = m; }
+    if (lo > best.k * 1.01) best = { k: lo, cy };
+  }
+  return best;
+}
+export function compute(S) {
+  const msgs = [];
+  let src;
+  if (S.mode === 'picture') { if (!S.img) return null; src = prepPicture(S); if (src.empty) return { msgs: [['bad', 'Nothing is left of the picture after removing the background. Lower the white tolerance or turn removal off.']] }; }
+  else { src = prepText(S); if (src.empty) return null; }
+  if (S.mode === 'picture' && src.fresh) { // new picture or color count: forget edits; a near-white color becomes the base
+    src.fresh = false; S.picEdits = [];
+    const p0 = palette(S), wi = p0.findIndex(p => { const [r,g,bb] = hex2rgb(p.hex); return r > 225 && g > 225 && bb > 225; });
+    S.baseIdx = wi >= 0 && p0.length > 1 ? wi : -1;
+  }
+  const pal = palette(S);
+  const b = Math.max(0, S.border), size = Math.max(10, S.size), a = src.aspect;
+  const e = S.mode === 'text' ? S.bands * S.bandWidth : 0;   // text bands add e on every side of the letters
+  const box = k => [a*k + 2*e, k + 2*e];
+  let k, W, H, outline = null, artCy = 0;
+  if (S.shape === 'silhouette' || S.shape === 'rect') {
+    const L = size - 2*b; k = Math.min((L - 2*e) / a, L - 2*e);
+    if (S.shape === 'rect') k *= S.artScale / 100;
+    const [bw, bh] = box(Math.min((L - 2*e) / a, L - 2*e)); W = bw + 2*b; H = bh + 2*b;
+    if (S.shape === 'rect') outline = [[-W/2, -H/2], [W/2, -H/2], [W/2, H/2], [-W/2, H/2]];
+  } else if (S.shape === 'oval') {
+    const L = size / Math.SQRT2 - 2*b; const k0 = Math.min((L - 2*e) / a, L - 2*e); const [bw, bh] = box(k0);
+    W = Math.SQRT2 * (bw + 2*b); H = Math.SQRT2 * (bh + 2*b); k = k0 * S.artScale / 100;
+    outline = circleRing(0, 0, 1, 160).map(([x, y]) => [x * W/2, y * H/2]);
+  } else {
+    const o = shapeOutline(S.shape, size); outline = o.pts; W = o.W; H = o.H;
+    const fit = fitInShape(outline, H, a, e, b, size); k = fit.k * S.artScale / 100; artCy = fit.cy;
+  }
+  if (!(k * Math.min(a, 1) >= 3)) return { msgs: [['bad', 'There is no room for the artwork: make the magnet bigger, or the border' + (e ? ' or outline bands' : '') + ' smaller.']] };
+  const [aw, ah] = box(k);
+  const roundR = Math.max(0, S.round);
+  const cell = Math.max(Math.max(W, H) / 420, 0.1);
+  const pad = Math.ceil(roundR / cell) + 4;
+  const w = Math.ceil(W / cell) + 2*pad, h = Math.ceil(H / cell) + 2*pad, G = { w, h, cell };
+  const toPx = (x, y) => [x / cell + w/2, -y / cell + h/2];
+  // raster the artwork onto the grid
+  const cx = new OffscreenCanvas(w, h).getContext('2d', { willReadFrequently: true });
+  cx.imageSmoothingEnabled = true; cx.imageSmoothingQuality = 'high';
+  const lw = (aw - 2*e) / cell, lh = (ah - 2*e) / cell, c = src.crop;
+  const [acx, acy] = toPx(0, artCy);
+  cx.drawImage(S.mode === 'text' ? src.canvas : S.img, c.sx, c.sy, c.sw, c.sh, acx - lw/2, acy - lh/2, lw, lh);
+  const d = cx.getImageData(0, 0, w, h).data;
+  let sil = null;
+  if (S.mode === 'picture') { const dd = new Uint8ClampedArray(d); floodBackground(dd, w, h, S.whiteTol); sil = new Uint8Array(w*h); for (let i = 0; i < w*h; i++) sil[i] = dd[i*4+3] >= 128 ? 1 : 0;
+    if (S.removeWhite) d.set(dd); }
+  let L = new Int16Array(w*h).fill(-1);
+  if (S.mode === 'picture') {
+    const C = picCache.centers;
+    for (let i = 0; i < w*h; i++) if (d[i*4+3] >= 128) { let bi = 0, bd = Infinity; for (let q = 0; q < C.length; q++) { const dd = cdist(d, i*4, C[q]); if (dd < bd) { bd = dd; bi = q; } } L[i] = bi; }
+    L = modeFilter(L, w, h);
+    removeIslands(L, w, h, Math.PI * (S.speck/2)**2 / (cell*cell));
+  } else {
+    for (let i = 0; i < w*h; i++) if (d[i*4+3] >= 128) L[i] = 0;
+    if (S.bands > 0) {
+      const dist = edt(L.map(v => v >= 0 ? 1 : 0), w, h);
+      for (let i = 0; i < w*h; i++) if (L[i] < 0) { const mm = Math.sqrt(dist[i]) * cell; if (mm <= e + 1e-6) L[i] = Math.min(S.bands, Math.max(1, Math.ceil((mm - 1e-6) / S.bandWidth))); }
+    }
+    sil = L.map(v => v >= 0 ? 1 : 0);
+  }
+  // outside shape
+  let base;
+  if (S.shape === 'silhouette') {
+    const filled = fillHoles(sil, w, h);
+    for (let i = 0; i < w*h; i++) if (!filled[i]) L[i] = -1;          // the picture's own background never prints
+    base = dilate(filled, w, h, b / cell);
+  } else {
+    const sc = new OffscreenCanvas(w, h), sx = sc.getContext('2d', { willReadFrequently: true });
+    sx.beginPath(); outline.forEach(([x, y], i) => { const [px, py] = toPx(x, y); i ? sx.lineTo(px, py) : sx.moveTo(px, py); }); sx.closePath(); sx.fillStyle = '#000'; sx.fill();
+    const sd = sx.getImageData(0, 0, w, h).data; base = new Uint8Array(w*h); for (let i = 0; i < w*h; i++) base[i] = sd[i*4+3] >= 128 ? 1 : 0;
+  }
+  base = fillHoles(roundMask(base, w, h, roundR / cell), w, h);
+  for (let i = 0; i < w*h; i++) if (!base[i]) L[i] = -1;
+  // layers
+  const baseIdx = S.mode === 'picture' ? S.baseIdx : -1;
+  const raisedIdx = pal.map((p, i) => p.raised && i !== baseIdx);
+  const areaOf = pal.map(() => 0); for (let i = 0; i < w*h; i++) if (L[i] >= 0) areaOf[L[i]]++;
+  const basePolys = maskToPolys(base, G, true);
+  if (!basePolys.length) return { msgs: [['bad', 'The magnet came out empty.']] };
+  if (basePolys.length > 1) msgs.push(['warn', `The magnet is in ${basePolys.length} separate pieces. Add a border or more corner rounding, or pick a closed shape.`]);
+  const flat = S.top === 'flat', hgt = Math.max(0.1, S.raised);
+  const T = flat ? S.thick - hgt : S.thick;
+  if (T < 1) msgs.push(['bad', 'The base is thinner than 1 mm; make it thicker.']);
+  const baseHex = baseIdx >= 0 ? pal[baseIdx].hex : S.baseHex;
+  const R = (S.magDia + S.extra) / 2, pd = S.pocketDepth;
+  if (!S.pockets) S.pockets = autoPockets(1, base, G, R);
+  const pockets = S.pockets.map(p => ({ ...p, r: R, ok: pocketOk(p, R, basePolys) }));
+  pockets.forEach((p, i) => { for (let j = 0; j < i; j++) if (Math.hypot(p.x - pockets[j].x, p.y - pockets[j].y) < 2*R + 1) p.ok = pockets[j].ok = false; });
+  if (pd > T - 0.6) { msgs.push(['bad', `A ${pd.toFixed(1)} mm pocket leaves less than 0.6 mm over the magnet (base is ${T.toFixed(1)} mm). Make the base thicker or the pocket shallower.`]); pockets.forEach(p => p.ok = false); }
+  const bad = pockets.filter(p => !p.ok).length;
+  if (bad) msgs.push(['bad', `${bad} magnet pocket${bad > 1 ? 's don’t' : ' doesn’t'} fit (red in step 4) and ${bad > 1 ? 'are' : 'is'} left out of the files.`]);
+  if (!pockets.length) msgs.push(['warn', 'No magnet pockets. Add one in step 4, or glue the magnet on the back.']);
+  const parts = [];
+  const MB = new Mesh(); basePrism(MB, basePolys, T, pockets.filter(p => p.ok), pd);
+  parts.push({ name: 'Base', hex: baseHex, mesh: MB });
+  if (flat) {
+    const fill = new Uint8Array(w*h); for (let i = 0; i < w*h; i++) fill[i] = base[i] && !(L[i] >= 0 && raisedIdx[L[i]]) ? 1 : 0;
+    const polys = maskToPolys(fill, G, false);
+    if (polys.length) { const M = new Mesh(); prism(M, polys, T, T + hgt); parts.push({ name: 'Base top', hex: baseHex, mesh: M, sameAsBase: true }); }
+  }
+  pal.forEach((p, q) => {
+    if (!raisedIdx[q] || !areaOf[q]) return;
+    const m = new Uint8Array(w*h); for (let i = 0; i < w*h; i++) m[i] = L[i] === q ? 1 : 0;
+    const polys = maskToPolys(m, G, false); if (!polys.length) return;
+    const M = new Mesh(); prism(M, polys, T, T + hgt); parts.push({ name: p.name, hex: p.hex, mesh: M });
+  });
+  const slots = [];
+  for (const p of parts) { let s = slots.findIndex(x => x.toLowerCase() === p.hex.toLowerCase()); if (s < 0) { slots.push(p.hex); s = slots.length - 1; } p.slot = s + 1; }
+  if (slots.length > 4) msgs.push(['info', `${slots.length} filaments: more than one 4-slot AMS holds.`]);
+  return { G, W, H, T, z1: T + hgt, parts, pockets, base, pal, areaOf, baseIdx, slots, msgs, totalZ: flat ? S.thick : T + hgt };
+}
+function pocketOk(p, r, polys) {
+  const wall = 1.2, outer = polys.find(q => inPoly([p.x, p.y], q.outer)); if (!outer) return false;
+  for (let i = 0; i < 48; i++) { const t = i / 48 * Math.PI * 2, q = [p.x + (r + wall) * Math.cos(t), p.y + (r + wall) * Math.sin(t)]; if (!inPoly(q, outer.outer)) return false; for (const hh of outer.holes) if (inPoly(q, hh)) return false; }
+  return true;
+}
+export function autoPockets(n, base, G, R, existing = []) {
+  const { w, h, cell } = G, out = [...existing];
+  for (let k = 0; k < n; k++) {
+    const blocked = new Uint8Array(w*h);
+    for (let i = 0; i < w*h; i++) { const x = ((i % w) + 0.5 - w/2) * cell, y = -(((i / w) | 0) + 0.5 - h/2) * cell; blocked[i] = !base[i] || out.some(p => Math.hypot(x - p.x, y - p.y) < R + 0.5) ? 1 : 0; }
+    const dist = edt(blocked, w, h); let bi = -1, bd = -1; for (let i = 0; i < w*h; i++) if (dist[i] > bd) { bd = dist[i]; bi = i; }
+    const ci = ((h/2)|0)*w + ((w/2)|0); if (dist[ci] >= bd * 0.8 && dist[ci] * cell * cell >= (R + 1.2)**2) bi = ci; // prefer the center when nearly as good
+    out.push({ x: +((((bi % w) + 0.5 - w/2) * cell).toFixed(2)), y: +((-(((bi / w) | 0) + 0.5 - h/2) * cell).toFixed(2)) });
+  }
+  return out;
+}
