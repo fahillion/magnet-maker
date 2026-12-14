@@ -1,0 +1,29 @@
+# Magnet Maker
+
+Turns a picture or some text into a 3D-printable fridge magnet: a base in one color, the artwork
+raised (or inlaid) on top in up to 10 colors, and round pockets on the back for glued-in magnets.
+Our own take on the idea behind paid online "fridge magnet builder" tools; nothing copied.
+
+- Runs entirely in the browser (one `index.html`, three.js 0.170 vendored in `vendor/`, MIT).
+- Hosted LAN-only on AI02: http://192.168.0.78/magnets/ (portal nginx, `services/portal/site/magnets/`).
+- Local test: `python -m http.server 8765 --directory MagnetMaker` (preview entry `magnetmaker`).
+
+## How it works
+
+1. Picture: downscaled, white background flood-filled away (optional), colors reduced with k-means,
+   specks below the clean-up size merged into neighbors. Text: rendered with a system font, outline
+   bands grown with a distance transform.
+2. Everything is rasterized onto a grid of about 420 cells across the longest side; the outside shape
+   (follow artwork + border, circle, rounded rectangle) is a mask on the same grid.
+3. Each mask is traced with marching squares, simplified, triangulated (earcut) and extruded into a
+   closed, watertight mesh. The base gets the magnet pockets cut into its bottom face.
+4. Exports: Bambu Studio 3MF (one object, one part per color, each part on its own filament slot;
+   identical colors share a slot), a single-color STL, a zip of one STL per filament, and a fit-test disc.
+
+## Bambu 3MF notes (tested 2026-12-14 with the Bambu Studio CLI on this PC)
+
+- The 3MF deliberately has no `Application` tag and no `project_settings.config`. With the Bambu tag
+  and no or partial project settings, the CLI crashed; a full project config would carry another
+  printer's presets. Without them Bambu keeps your printer and filament presets and still loads the
+  parts with their filament slots. Set the filament colors to match the "Filament N" list on the page.
+- Pockets open on the back (print face up, base on the plate). Depth = magnet thickness + 0.3 mm.

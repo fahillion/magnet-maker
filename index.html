@@ -1,0 +1,925 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Magnet Maker</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root { --bg:#f4f5f7; --panel:#fff; --ink:#1d2330; --muted:#667085; --line:#e2e5ea; --accent:#2f6fde; --warn:#b54708; --bad:#c62828; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:14px/1.45 "Segoe UI", system-ui, sans-serif; color:var(--ink); background:var(--bg); }
+  header { padding:12px 20px; background:var(--panel); border-bottom:1px solid var(--line); display:flex; align-items:baseline; gap:12px; }
+  header h1 { font-size:18px; margin:0; }
+  header span { color:var(--muted); }
+  .wrap { display:grid; grid-template-columns: 400px 1fr; gap:16px; padding:16px; height:calc(100vh - 50px); }
+  .card { background:var(--panel); border:1px solid var(--line); border-radius:10px; }
+  #left { display:flex; flex-direction:column; overflow:hidden; }
+  .tabs { display:flex; border-bottom:1px solid var(--line); }
+  .tabs button { flex:1; border:0; background:none; padding:10px 4px; cursor:pointer; color:var(--muted); font:inherit; border-bottom:2px solid transparent; }
+  .tabs button.on { color:var(--accent); border-bottom-color:var(--accent); font-weight:600; }
+  .tabs b { display:inline-block; width:18px; height:18px; border-radius:9px; background:var(--line); color:var(--ink); font-size:11px; line-height:18px; margin-right:4px; }
+  .tabs button.on b { background:var(--accent); color:#fff; }
+  .pane { display:none; padding:16px; overflow:auto; flex:1; }
+  .pane.on { display:block; }
+  .nav { display:flex; justify-content:space-between; padding:10px 16px; border-top:1px solid var(--line); }
+  label.row, div.row { display:flex; align-items:center; justify-content:space-between; gap:10px; margin:10px 0; }
+  .row > span:first-child { flex:1; }
+  input[type=number] { width:90px; padding:5px 6px; border:1px solid var(--line); border-radius:6px; font:inherit; }
+  input[type=text], textarea, select { padding:6px 8px; border:1px solid var(--line); border-radius:6px; font:inherit; }
+  textarea { width:100%; resize:vertical; }
+  .seg { display:inline-flex; border:1px solid var(--line); border-radius:8px; overflow:hidden; }
+  .seg button { border:0; background:#fff; padding:6px 12px; cursor:pointer; font:inherit; }
+  .seg button + button { border-left:1px solid var(--line); }
+  .seg button.on { background:var(--accent); color:#fff; }
+  .btn { border:1px solid var(--line); background:#fff; padding:7px 12px; border-radius:8px; cursor:pointer; font:inherit; }
+  .btn:hover { border-color:#c5cad3; }
+  .btn.primary { background:var(--accent); border-color:var(--accent); color:#fff; font-weight:600; }
+  .btn:disabled { opacity:.5; cursor:default; }
+  .hint { color:var(--muted); font-size:12.5px; margin:6px 0 10px; }
+  .drop { border:2px dashed #c5cad3; border-radius:10px; padding:22px 12px; text-align:center; cursor:pointer; color:var(--muted); }
+  .drop.over { border-color:var(--accent); background:#eef4ff; }
+  .drop img { max-width:100%; max-height:140px; display:block; margin:0 auto 8px; }
+  h3 { font-size:13px; text-transform:uppercase; letter-spacing:.04em; color:var(--muted); margin:16px 0 6px; }
+  #right { display:grid; grid-template-rows: 1fr auto; gap:16px; min-height:0; }
+  #view { position:relative; overflow:hidden; min-height:0; }
+  #view canvas { display:block; width:100%; height:100%; }
+  .viewbar { position:absolute; top:10px; left:10px; right:10px; display:flex; justify-content:space-between; align-items:center; pointer-events:none; }
+  .viewbar > * { pointer-events:auto; }
+  .pill { background:rgba(255,255,255,.9); border:1px solid var(--line); border-radius:20px; padding:4px 12px; font-weight:600; }
+  #empty { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; color:var(--muted); pointer-events:none; }
+  #dl { padding:14px 16px; display:flex; flex-wrap:wrap; gap:10px; align-items:center; }
+  #dl .grow { flex:1; min-width:200px; }
+  #msgs { padding:0 16px 12px; }
+  .msg { font-size:12.5px; margin:3px 0; }
+  .msg.warn { color:var(--warn); } .msg.bad { color:var(--bad); } .msg.info { color:var(--muted); }
+  .colorrow { display:grid; grid-template-columns: 34px 1fr auto auto; gap:8px; align-items:center; padding:6px 0; border-bottom:1px solid var(--line); }
+  .colorrow input[type=color] { width:34px; height:28px; border:1px solid var(--line); border-radius:6px; padding:0; background:none; }
+  .colorrow small { color:var(--muted); }
+  .chips { display:flex; flex-wrap:wrap; gap:6px; }
+  .chips button { border:1px solid var(--line); background:#fff; border-radius:6px; min-width:32px; padding:4px 8px; cursor:pointer; font:inherit; }
+  .chips button.on { background:var(--accent); border-color:var(--accent); color:#fff; }
+  #backCanvas { width:100%; aspect-ratio:1; border:1px solid var(--line); border-radius:8px; background:#fafbfc; touch-action:none; }
+  table.pos { width:100%; border-collapse:collapse; margin-top:6px; }
+  table.pos td { padding:2px 4px; } table.pos input { width:72px; }
+  .switch { position:relative; width:38px; height:22px; flex:none; }
+  .switch input { opacity:0; width:0; height:0; }
+  .switch i { position:absolute; inset:0; background:#c5cad3; border-radius:11px; cursor:pointer; transition:.15s; }
+  .switch i:before { content:""; position:absolute; width:16px; height:16px; left:3px; top:3px; background:#fff; border-radius:50%; transition:.15s; }
+  .switch input:checked + i { background:var(--accent); }
+  .switch input:checked + i:before { transform:translateX(16px); }
+  .filmap { font-size:12.5px; color:var(--muted); display:flex; flex-wrap:wrap; gap:4px 12px; }
+  .filmap span i { display:inline-block; width:11px; height:11px; border-radius:3px; border:1px solid #0003; vertical-align:-1px; margin-right:4px; }
+</style>
+<script type="importmap">
+{ "imports": {
+  "three": "./vendor/three.module.js",
+  "three/addons/": "./vendor/addons/"
+} }
+</script>
+</head>
+<body>
+<header><h1>Magnet Maker</h1><span>Pictures or text into 3D-printable fridge magnets for Bambu Studio</span></header>
+<div class="wrap">
+  <section id="left" class="card">
+    <div class="tabs" id="tabs">
+      <button data-step="0" class="on"><b>1</b>Artwork</button>
+      <button data-step="1"><b>2</b>Shape</button>
+      <button data-step="2"><b>3</b>Size</button>
+      <button data-step="3"><b>4</b>Magnets</button>
+      <button data-step="4"><b>5</b>Colors</button>
+    </div>
+
+    <!-- 1 Artwork -->
+    <div class="pane on" data-pane="0">
+      <div class="row"><span>Artwork type</span>
+        <div class="seg" id="modeSeg"><button data-v="picture" class="on">Picture</button><button data-v="text">Text</button></div></div>
+      <div id="picBox">
+        <div class="drop" id="drop"><div id="dropInner">Drop a picture here, click to choose one, or paste (Ctrl+V)<br><small>PNG or JPG. Simple drawings, logos and clip art work best.</small></div></div>
+        <input type="file" id="file" accept="image/*" hidden>
+        <label class="row"><span>Remove plain white background<br><small class="hint">The magnet then follows the shape of your artwork.</small></span>
+          <span class="switch"><input type="checkbox" id="removeWhite" checked><i></i></span></label>
+        <label class="row"><span>White tolerance</span><input type="number" id="whiteTol" min="0" max="120" step="5" value="40"></label>
+        <label class="row"><span>Clean up specks smaller than (mm)</span><input type="number" id="speck" min="0" max="5" step="0.1" value="1.2"></label>
+        <button class="btn" id="promptBtn">Making your picture with AI? Copy a prompt</button>
+        <div class="hint" id="promptMsg"></div>
+      </div>
+      <div id="textBox" hidden>
+        <h3>Text for your magnet</h3>
+        <textarea id="text" rows="2">Hello</textarea>
+        <div class="row"><span>Letter style</span>
+          <select id="font"><option value="block">Block</option><option value="narrow">Narrow</option><option value="serif">Serif</option><option value="round">Rounded</option><option value="script">Script</option><option value="custom">Other font…</option></select></div>
+        <label class="row" id="customFontRow" hidden><span>Font name (installed)</span><input type="text" id="customFont" placeholder="e.g. Cooper Black"></label>
+        <div class="row"><span>Outline bands around the letters</span><div class="chips" id="bandChips"><button data-v="0">None</button><button data-v="1" class="on">1</button><button data-v="2">2</button><button data-v="3">3</button></div></div>
+        <label class="row"><span>Band width</span><input type="number" class="len" data-key="bandWidth" step="any"></label>
+        <div class="hint">Pick each color in step 5.</div>
+      </div>
+    </div>
+
+    <!-- 2 Shape -->
+    <div class="pane" data-pane="1">
+      <h3>Outside shape of the magnet</h3>
+      <div class="chips" id="shapeChips"><button data-v="art" class="on">Follow the artwork</button><button data-v="circle">Round</button><button data-v="rect">Rectangle</button></div>
+      <label class="row"><span>Border around the artwork</span><input type="number" class="len" data-key="border" step="any"></label>
+      <label class="row" id="cornerRow"><span>Corner rounding</span><input type="number" class="len" data-key="corner" step="any"></label>
+      <div class="hint">For a magnet cut to the shape of your artwork, use a picture with a see-through background, or keep "Remove plain white background" on in step 1. The border is printed in the base color.</div>
+    </div>
+
+    <!-- 3 Size -->
+    <div class="pane" data-pane="2">
+      <div class="row"><span>Units</span><div class="seg" id="unitSeg"><button data-v="in" class="on">Inches</button><button data-v="mm">mm</button></div></div>
+      <label class="row"><span>Longest side</span><input type="number" class="len" data-key="size" step="any"></label>
+      <label class="row"><span>Base thickness</span><input type="number" class="len" data-key="thick" step="any"></label>
+      <label class="row"><span>Artwork height</span><input type="number" class="len" data-key="raised" step="any"></label>
+      <div class="row"><span>Top surface</span><div class="seg" id="topSeg"><button data-v="raised" class="on">Raised colors</button><button data-v="flat">Flat</button></div></div>
+      <div class="hint">The longest side sets the size; the artwork keeps its proportions. A quarter inch (6.35 mm) base is sturdy. "Raised colors" puts the artwork on top of the base; "Flat" sinks it in so the top is smooth (total thickness stays the base thickness). Keep the artwork height a multiple of your layer height (0.8 mm = 4 layers at 0.2).</div>
+    </div>
+
+    <!-- 4 Magnets -->
+    <div class="pane" data-pane="3">
+      <h3>Your magnets</h3>
+      <div class="chips" id="magChips"><button data-d="25" data-t="4">25 × 4 mm</button><button data-d="18" data-t="5">18 × 5 mm</button><button data-d="20" data-t="3">20 × 3 mm</button><button data-d="12" data-t="3">12 × 3 mm</button><button data-d="10" data-t="2">10 × 2 mm</button></div>
+      <label class="row"><span>Magnet diameter (mm)</span><input type="number" id="magDia" step="0.1" min="2"></label>
+      <label class="row"><span>Magnet thickness (mm)</span><input type="number" id="magThick" step="0.1" min="0.5"></label>
+      <label class="row"><span>Extra room on the diameter (mm)</span><input type="number" id="extra" step="0.05" min="0"></label>
+      <label class="row"><span>Pocket depth (mm)</span><input type="number" id="pocketDepth" step="0.1" min="0.5"></label>
+      <div class="hint">Pockets open on the back; glue the magnets in (super glue or E6000). Depth defaults to magnet thickness + 0.3 mm.</div>
+      <canvas id="backCanvas" width="600" height="600"></canvas>
+      <div class="hint">Back view. Drag a pocket to move it. Red means it won't fit there.</div>
+      <div class="row" style="justify-content:flex-start;gap:8px">
+        <button class="btn" id="addPocket">Add</button><button class="btn" id="removePocket">Remove</button><button class="btn" id="autoPocket">Auto-place</button><button class="btn" id="fitTest">Fit test STL</button>
+      </div>
+      <details><summary>Exact positions (mm from center, as seen from the front)</summary><table class="pos" id="posTable"></table></details>
+    </div>
+
+    <!-- 5 Colors -->
+    <div class="pane" data-pane="4">
+      <div id="ncolorsBox">
+        <h3>How many colors in the artwork?</h3>
+        <div class="chips" id="ncChips"></div>
+        <div class="hint">Fewer colors print faster and cleaner. Each color is a filament (AMS slot).</div>
+      </div>
+      <h3>Base / back color</h3>
+      <div class="row"><span>Base color</span><select id="baseSel"></select><input type="color" id="baseHex" value="#ffffff"></div>
+      <h3>Artwork colors</h3>
+      <div id="colorList"></div>
+      <div class="hint">Untick "Raised" to leave a color out of the artwork layer; that area shows the base color instead. Choosing an artwork color as the base does the same.</div>
+    </div>
+
+    <div class="nav"><button class="btn" id="back">Back</button><button class="btn primary" id="next">Next</button></div>
+  </section>
+
+  <section id="right">
+    <div id="view" class="card">
+      <canvas id="three"></canvas>
+      <div id="empty">Add a picture to see your magnet here.</div>
+      <div class="viewbar">
+        <span class="pill" id="dims">–</span>
+        <span style="display:flex;gap:8px;align-items:center">
+          <label class="pill" style="display:flex;gap:6px;align-items:center;font-weight:400">Wireframe <span class="switch"><input type="checkbox" id="wire"><i></i></span></label>
+          <span class="seg" id="sideSeg"><button data-v="front" class="on">Front</button><button data-v="back">Back</button></span>
+        </span>
+      </div>
+    </div>
+    <div class="card">
+      <div id="dl">
+        <label class="grow">File name <input type="text" id="fileName" value="magnet" style="width:60%"></label>
+        <button class="btn primary" id="dl3mf">Download for Bambu Studio (.3mf)</button>
+        <button class="btn" id="dlStl">Single-color STL</button>
+        <button class="btn" id="dlStls">One STL per color (.zip)</button>
+      </div>
+      <div id="msgs"></div>
+    </div>
+  </section>
+</div>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+// ------------------------------------------------------------------ state (all lengths in mm)
+const S = {
+  mode: 'picture', img: null, imgVer: 0, removeWhite: true, whiteTol: 40, speck: 1.2,
+  text: 'Hello', font: 'block', customFont: '', bands: 1, bandWidth: 2.5,
+  textColors: ['#d62828', '#ffffff', '#1d3557', '#f4c430'],
+  shape: 'art', border: 1.5, corner: 4,
+  units: 'in', size: 76.2, thick: 6.35, raised: 0.8, top: 'raised',
+  magDia: 25, magThick: 4, extra: 0.3, pocketDepth: 4.3, pockets: null,
+  ncolors: 4, picEdits: [], baseIdx: -1, baseHex: '#ffffff', baseAuto: true,
+};
+const FONTS = {
+  block: '900 PX "Arial Black", "Segoe UI Black", sans-serif',
+  narrow: 'bold PX "Arial Narrow", "Bahnschrift SemiBold Condensed", Impact, sans-serif',
+  serif: 'bold PX Georgia, "Times New Roman", serif',
+  round: 'bold PX "Arial Rounded MT Bold", "Comic Sans MS", sans-serif',
+  script: 'bold PX "Segoe Script", "Brush Script MT", cursive',
+};
+const $ = s => document.querySelector(s);
+const $$ = s => [...document.querySelectorAll(s)];
+const hex2rgb = h => [parseInt(h.slice(1,3),16), parseInt(h.slice(3,5),16), parseInt(h.slice(5,7),16)];
+const rgb2hex = c => '#' + c.map(v => Math.round(Math.max(0, Math.min(255, v))).toString(16).padStart(2,'0')).join('');
+
+// ------------------------------------------------------------------ image prep + k-means (cached)
+let picCache = { key: null };
+function floodBackground(d, w, h, tol) {
+  // make near-white (or transparent) pixels connected to the edge transparent
+  const lim = 255 - tol, seen = new Uint8Array(w*h), st = [];
+  const ok = i => d[i*4+3] < 128 || (d[i*4] >= lim && d[i*4+1] >= lim && d[i*4+2] >= lim);
+  for (let x = 0; x < w; x++) { st.push(x, (h-1)*w + x); }
+  for (let y = 0; y < h; y++) { st.push(y*w, y*w + w-1); }
+  while (st.length) {
+    const i = st.pop(); if (seen[i] || !ok(i)) continue;
+    seen[i] = 1; d[i*4+3] = 0;
+    const x = i % w, y = (i / w) | 0;
+    if (x > 0) st.push(i-1); if (x < w-1) st.push(i+1); if (y > 0) st.push(i-w); if (y < h-1) st.push(i+w);
+  }
+}
+function rng(seed) { return () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+const W3 = [2, 4, 3];
+function cdist(a, i, c) { const dr = a[i]-c[0], dg = a[i+1]-c[1], db = a[i+2]-c[2]; return W3[0]*dr*dr + W3[1]*dg*dg + W3[2]*db*db; }
+function kmeans(px, n, k) {
+  const r = rng(12345); const C = [];
+  C.push([px[0], px[1], px[2]]);
+  const dmin = new Float64Array(n).fill(Infinity);
+  while (C.length < k) {
+    let sum = 0; const c = C[C.length-1];
+    for (let i = 0; i < n; i++) { const d = cdist(px, i*3, c); if (d < dmin[i]) dmin[i] = d; sum += dmin[i]; }
+    if (sum === 0) break;
+    let t = r() * sum, j = 0; for (; j < n-1; j++) { t -= dmin[j]; if (t <= 0) break; }
+    C.push([px[j*3], px[j*3+1], px[j*3+2]]);
+  }
+  const lab = new Int32Array(n);
+  for (let it = 0; it < 16; it++) {
+    const acc = C.map(() => [0,0,0,0]);
+    for (let i = 0; i < n; i++) {
+      let b = 0, bd = Infinity; for (let c = 0; c < C.length; c++) { const d = cdist(px, i*3, C[c]); if (d < bd) { bd = d; b = c; } }
+      lab[i] = b; const a = acc[b]; a[0] += px[i*3]; a[1] += px[i*3+1]; a[2] += px[i*3+2]; a[3]++;
+    }
+    for (let c = 0; c < C.length; c++) if (acc[c][3]) C[c] = [acc[c][0]/acc[c][3], acc[c][1]/acc[c][3], acc[c][2]/acc[c][3]];
+  }
+  const cnt = new Array(C.length).fill(0); for (let i = 0; i < n; i++) cnt[lab[i]]++;
+  return C.map((c, i) => ({ c, n: cnt[i] })).filter(o => o.n > 0).sort((a, b) => b.n - a.n).map(o => o.c);
+}
+function prepPicture() {
+  const key = [S.imgVer, S.removeWhite, S.whiteTol, S.ncolors].join('|');
+  if (picCache.key === key) return picCache;
+  const img = S.img, nw = img.naturalWidth, nh = img.naturalHeight;
+  const sc = Math.min(1, 260 / Math.max(nw, nh));
+  const w = Math.max(1, Math.round(nw*sc)), h = Math.max(1, Math.round(nh*sc));
+  const cv = new OffscreenCanvas(w, h), cx = cv.getContext('2d', { willReadFrequently: true });
+  cx.drawImage(img, 0, 0, w, h);
+  const id = cx.getImageData(0, 0, w, h), d = id.data;
+  if (S.removeWhite) floodBackground(d, w, h, S.whiteTol);
+  let x0 = w, y0 = h, x1 = -1, y1 = -1, n = 0;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (d[(y*w+x)*4+3] >= 128) { n++; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+  if (n === 0) { picCache = { key, empty: true }; return picCache; }
+  const px = new Float32Array(n*3); let j = 0;
+  for (let i = 0; i < w*h; i++) if (d[i*4+3] >= 128) { px[j++] = d[i*4]; px[j++] = d[i*4+1]; px[j++] = d[i*4+2]; }
+  const centers = kmeans(px, n, S.ncolors);
+  const crop = { sx: x0/sc, sy: y0/sc, sw: (x1-x0+1)/sc, sh: (y1-y0+1)/sc };
+  crop.sx = Math.max(0, crop.sx); crop.sy = Math.max(0, crop.sy);
+  crop.sw = Math.min(nw - crop.sx, crop.sw); crop.sh = Math.min(nh - crop.sy, crop.sh);
+  if (picCache.centersKey !== [S.imgVer, S.removeWhite, S.whiteTol, S.ncolors].join('|')) { S.picEdits = []; S.baseAuto && (S.baseIdx = -2); }
+  picCache = { key, centersKey: key, centers, crop, aspect: crop.sw / crop.sh };
+  return picCache;
+}
+
+// text artwork: render once at high resolution, trimmed
+function fontSpec(px) { const f = S.font === 'custom' ? `bold PX "${S.customFont || 'Arial'}", sans-serif` : FONTS[S.font]; return f.replace('PX', px + 'px'); }
+function prepText() {
+  const lines = S.text.split('\n'); if (!S.text.trim()) return { empty: true };
+  const px = 200, lh = px * 1.12;
+  const m = new OffscreenCanvas(10, 10).getContext('2d'); m.font = fontSpec(px);
+  const wmax = Math.max(...lines.map(l => m.measureText(l).width));
+  const cw = Math.ceil(wmax + px), ch = Math.ceil(lh * lines.length + px);
+  const cv = new OffscreenCanvas(cw, ch), cx = cv.getContext('2d', { willReadFrequently: true });
+  cx.font = fontSpec(px); cx.textAlign = 'center'; cx.textBaseline = 'middle'; cx.fillStyle = '#000';
+  lines.forEach((l, i) => cx.fillText(l, cw/2, px/2 + lh*(i + 0.5)));
+  const d = cx.getImageData(0, 0, cw, ch).data;
+  let x0 = cw, y0 = ch, x1 = -1, y1 = -1;
+  for (let y = 0; y < ch; y++) for (let x = 0; x < cw; x++) if (d[(y*cw+x)*4+3] >= 128) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+  if (x1 < 0) return { empty: true };
+  return { canvas: cv, crop: { sx: x0, sy: y0, sw: x1-x0+1, sh: y1-y0+1 }, aspect: (x1-x0+1)/(y1-y0+1) };
+}
+
+// ------------------------------------------------------------------ distance transform (Felzenszwalb), squared, in cells
+function dt1d(f, n, d, v, z) {
+  let k = 0; v[0] = 0; z[0] = -Infinity; z[1] = Infinity;
+  for (let q = 1; q < n; q++) {
+    let s = ((f[q] + q*q) - (f[v[k]] + v[k]*v[k])) / (2*q - 2*v[k]);
+    while (s <= z[k]) { k--; s = ((f[q] + q*q) - (f[v[k]] + v[k]*v[k])) / (2*q - 2*v[k]); }
+    k++; v[k] = q; z[k] = s; z[k+1] = Infinity;
+  }
+  k = 0;
+  for (let q = 0; q < n; q++) { while (z[k+1] < q) k++; const r = q - v[k]; d[q] = r*r + f[v[k]]; }
+}
+function edt(src, w, h) { // distance² to nearest cell where src is truthy
+  const INF = 1e10, out = new Float64Array(w*h), n = Math.max(w, h);
+  const f = new Float64Array(n), d = new Float64Array(n), v = new Int32Array(n), z = new Float64Array(n+1);
+  for (let i = 0; i < w*h; i++) out[i] = src[i] ? 0 : INF;
+  for (let x = 0; x < w; x++) { for (let y = 0; y < h; y++) f[y] = out[y*w+x]; dt1d(f, h, d, v, z); for (let y = 0; y < h; y++) out[y*w+x] = d[y]; }
+  for (let y = 0; y < h; y++) { for (let x = 0; x < w; x++) f[x] = out[y*w+x]; dt1d(f, w, d, v, z); for (let x = 0; x < w; x++) out[y*w+x] = d[x]; }
+  return out;
+}
+function fillHoles(m, w, h) {
+  const out = new Uint8Array(w*h), st = [];
+  for (let x = 0; x < w; x++) st.push(x, (h-1)*w + x); for (let y = 0; y < h; y++) st.push(y*w, y*w + w-1);
+  while (st.length) { const i = st.pop(); if (out[i] || m[i]) continue; out[i] = 1; const x = i % w, y = (i/w)|0;
+    if (x > 0) st.push(i-1); if (x < w-1) st.push(i+1); if (y > 0) st.push(i-w); if (y < h-1) st.push(i+w); }
+  for (let i = 0; i < w*h; i++) out[i] = out[i] ? 0 : 1;
+  return out;
+}
+
+// ------------------------------------------------------------------ label clean-up
+function modeFilter(L, w, h) {
+  const out = new Int16Array(L);
+  const cnt = new Map();
+  for (let y = 1; y < h-1; y++) for (let x = 1; x < w-1; x++) {
+    cnt.clear(); let best = L[y*w+x], bn = 0;
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const v = L[(y+dy)*w + x+dx]; const c = (cnt.get(v) || 0) + 1; cnt.set(v, c); }
+    for (const [v, c] of cnt) if (c > bn || (c === bn && v === L[y*w+x])) { bn = c; best = v; }
+    if (bn >= 5) out[y*w+x] = best;
+  }
+  return out;
+}
+function removeIslands(L, w, h, minCells) {
+  if (minCells < 2) return;
+  const comp = new Int32Array(w*h).fill(-1); let id = 0; const q = [];
+  for (let s = 0; s < w*h; s++) {
+    if (comp[s] >= 0) continue;
+    const lab = L[s]; q.length = 0; q.push(s); comp[s] = id; let touches = false; const cells = [];
+    while (q.length) {
+      const i = q.pop(); cells.push(i); const x = i % w, y = (i/w)|0;
+      if (x === 0 || y === 0 || x === w-1 || y === h-1) touches = true;
+      const nb = [x > 0 ? i-1 : -1, x < w-1 ? i+1 : -1, y > 0 ? i-w : -1, y < h-1 ? i+w : -1];
+      for (const j of nb) if (j >= 0 && comp[j] < 0 && L[j] === lab) { comp[j] = id; q.push(j); }
+    }
+    if (cells.length < minCells && !(lab < 0 && touches)) {
+      const votes = new Map();
+      for (const i of cells) { const x = i % w, y = (i/w)|0;
+        for (const j of [x > 0 ? i-1 : -1, x < w-1 ? i+1 : -1, y > 0 ? i-w : -1, y < h-1 ? i+w : -1])
+          if (j >= 0 && L[j] !== lab) votes.set(L[j], (votes.get(L[j]) || 0) + 1); }
+      let best = lab, bn = 0; for (const [v, c] of votes) if (c > bn) { bn = c; best = v; }
+      for (const i of cells) L[i] = best;
+    }
+    id++;
+  }
+}
+
+// ------------------------------------------------------------------ marching squares → rings (mm)
+const EDGE_PT = [[.5,0],[1,.5],[.5,1],[0,.5]];          // T R B L
+const CORNER = [[0,0],[1,0],[1,1],[0,1]];               // TL TR BR BL
+const CBIT = [8,4,2,1];
+const EDGE_CORNERS = [[0,1],[1,2],[2,3],[3,0]];
+const SEGS = {1:[[2,3]],2:[[1,2]],3:[[1,3]],4:[[0,1]],5:[[0,1],[2,3]],6:[[0,2]],7:[[0,3]],8:[[0,3]],9:[[0,2]],10:[[0,3],[1,2]],11:[[0,1]],12:[[1,3]],13:[[1,2]],14:[[2,3]]};
+const CASES = {};
+for (const c in SEGS) CASES[c] = SEGS[c].map(([a, b]) => {
+  const ins = [...EDGE_CORNERS[a], ...EDGE_CORNERS[b]].find(k => c & CBIT[k]);
+  const A = EDGE_PT[a], B = EDGE_PT[b], P = CORNER[ins];
+  const cross = (B[0]-A[0])*(P[1]-A[1]) - (B[1]-A[1])*(P[0]-A[0]);
+  return cross > 0 ? [a, b] : [b, a];
+});
+function traceRings(mask, w, h) {
+  const W2 = w + 2, next = new Int32Array(W2*(h+2)*2).fill(-1);
+  const at = (x, y) => (x >= 0 && y >= 0 && x < w && y < h && mask[y*w+x]) ? 1 : 0;
+  const key = (cx, cy, t) => ((cy+1)*W2 + (cx+1))*2 + t;
+  const ek = (x, y, e) => e === 0 ? key(x, y, 0) : e === 2 ? key(x, y+1, 0) : e === 3 ? key(x, y, 1) : key(x+1, y, 1);
+  const starts = [];
+  for (let y = -1; y < h; y++) for (let x = -1; x < w; x++) {
+    const c = at(x,y)*8 + at(x+1,y)*4 + at(x+1,y+1)*2 + at(x,y+1);
+    if (c === 0 || c === 15) continue;
+    for (const [a, b] of CASES[c]) { const s = ek(x, y, a); next[s] = ek(x, y, b); starts.push(s); }
+  }
+  const pt = k => { const t = k & 1, r = k >> 1, cx = r % W2 - 1, cy = ((r / W2) | 0) - 1; return t ? [cx, cy + .5] : [cx + .5, cy]; };
+  const rings = [];
+  for (const s of starts) {
+    if (next[s] < 0) continue;
+    const ring = []; let k = s;
+    while (k >= 0 && next[k] >= 0) { ring.push(pt(k)); const n = next[k]; next[k] = -1; k = n; }
+    if (ring.length >= 3) rings.push(ring);
+  }
+  return rings;
+}
+function area(r) { let a = 0; for (let i = 0, j = r.length-1; i < r.length; j = i++) a += (r[j][0] - r[i][0]) * (r[j][1] + r[i][1]); return a / 2; }
+function dpOpen(pts, tol) {
+  const keep = new Uint8Array(pts.length); keep[0] = keep[pts.length-1] = 1; const st = [[0, pts.length-1]];
+  while (st.length) {
+    const [a, b] = st.pop(); const A = pts[a], B = pts[b]; const dx = B[0]-A[0], dy = B[1]-A[1], L = Math.hypot(dx, dy) || 1e-9;
+    let md = -1, mi = -1;
+    for (let i = a+1; i < b; i++) { const d = Math.abs(dy*(pts[i][0]-A[0]) - dx*(pts[i][1]-A[1])) / L; if (d > md) { md = d; mi = i; } }
+    if (md > tol) { keep[mi] = 1; st.push([a, mi], [mi, b]); }
+  }
+  return pts.filter((_, i) => keep[i]);
+}
+function simplifyRing(r, tol) {
+  if (r.length < 8) return r;
+  let far = 0, fd = -1; for (let i = 1; i < r.length; i++) { const d = (r[i][0]-r[0][0])**2 + (r[i][1]-r[0][1])**2; if (d > fd) { fd = d; far = i; } }
+  const a = dpOpen(r.slice(0, far+1), tol), b = dpOpen(r.slice(far).concat([r[0]]), tol);
+  return a.concat(b.slice(1, -1));
+}
+function chaikin(r, n) { for (let k = 0; k < n; k++) { const o = []; for (let i = 0; i < r.length; i++) { const p = r[i], q = r[(i+1) % r.length]; o.push([.75*p[0]+.25*q[0], .75*p[1]+.25*q[1]], [.25*p[0]+.75*q[0], .25*p[1]+.75*q[1]]); } r = o; } return r; }
+function cleanRing(r) { // drop near-duplicate and collinear points (they make zero-area triangles)
+  let changed = true;
+  while (changed && r.length > 3) {
+    changed = false; const o = [];
+    for (let i = 0; i < r.length; i++) {
+      const a = o.length ? o[o.length-1] : r[r.length-1], b = r[i], c = r[(i+1) % r.length];
+      const dx = c[0]-a[0], dy = c[1]-a[1], L = Math.hypot(dx, dy);
+      const dev = L > 1e-9 ? Math.abs(dx*(b[1]-a[1]) - dy*(b[0]-a[0])) / L : 0;
+      if (Math.hypot(b[0]-a[0], b[1]-a[1]) < 2e-3 || dev < 2e-4) { changed = true; continue; }
+      o.push(b);
+    }
+    r = o;
+  }
+  return r;
+}
+function inPoly(p, r) { let c = false; for (let i = 0, j = r.length-1; i < r.length; j = i++) { if (((r[i][1] > p[1]) !== (r[j][1] > p[1])) && (p[0] < (r[j][0]-r[i][0]) * (p[1]-r[i][1]) / (r[j][1]-r[i][1]) + r[i][0])) c = !c; } return c; }
+function openMask(m, w, h) { // 3x3 erode then dilate: removes slivers too thin to print (and to mesh cleanly)
+  const e = new Uint8Array(w*h), o = new Uint8Array(w*h);
+  for (let y = 1; y < h-1; y++) for (let x = 1; x < w-1; x++) { let all = 1; for (let dy = -1; dy <= 1 && all; dy++) for (let dx = -1; dx <= 1; dx++) if (!m[(y+dy)*w + x+dx]) { all = 0; break; } e[y*w+x] = all; }
+  for (let y = 1; y < h-1; y++) for (let x = 1; x < w-1; x++) { let any = 0; for (let dy = -1; dy <= 1 && !any; dy++) for (let dx = -1; dx <= 1; dx++) if (e[(y+dy)*w + x+dx]) { any = 1; break; } o[y*w+x] = any; }
+  return o;
+}
+function maskToPolys(mask, G, smooth) {
+  const { w, h, cell } = G;
+  if (!smooth) mask = openMask(mask, w, h);
+  let rings = traceRings(mask, w, h).map(r => {
+    let s = simplifyRing(r, 0.35);
+    s = s.map(([x, y]) => [(x + 0.5 - w/2) * cell, -(y + 0.5 - h/2) * cell]);
+    if (smooth) s = chaikin(s, 2);
+    return cleanRing(s);
+  }).filter(r => r.length >= 3 && Math.abs(area(r)) > cell*cell*1.5);
+  if (!rings.length) return [];
+  const big = rings.reduce((a, b) => Math.abs(area(b)) > Math.abs(area(a)) ? b : a);
+  const outerSign = Math.sign(area(big));
+  const outers = [], holes = [];
+  for (const r of rings) { const a = area(r); if (Math.sign(a) === outerSign) outers.push({ r: a > 0 ? r : r.reverse(), a: Math.abs(a), holes: [] }); else holes.push(a < 0 ? r : r.reverse()); }
+  for (const o of outers) { let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity; for (const p of o.r) { x0 = Math.min(x0, p[0]); x1 = Math.max(x1, p[0]); y0 = Math.min(y0, p[1]); y1 = Math.max(y1, p[1]); } o.bb = [x0, y0, x1, y1]; }
+  for (const hr of holes) {
+    const p = hr[0]; let best = null;
+    for (const o of outers) { if (p[0] < o.bb[0] || p[0] > o.bb[2] || p[1] < o.bb[1] || p[1] > o.bb[3]) continue; if ((!best || o.a < best.a) && inPoly(p, o.r)) best = o; }
+    if (best) best.holes.push(hr);
+  }
+  return outers.map(o => ({ outer: o.r, holes: o.holes }));
+}
+
+// ------------------------------------------------------------------ mesh building
+class Mesh {
+  constructor() { this.v = []; this.f = []; this.map = new Map(); }
+  vi(x, y, z) { const k = x.toFixed(4) + ',' + y.toFixed(4) + ',' + z.toFixed(4); let i = this.map.get(k); if (i === undefined) { i = this.v.length / 3; this.v.push(x, y, z); this.map.set(k, i); } return i; }
+  tri(a, b, c) { if (a !== b && b !== c && a !== c) this.f.push(a, b, c); }
+}
+function cap(M, outer, holes, z, up) {
+  const pts = outer.concat(...holes);
+  const tris = THREE.ShapeUtils.triangulateShape(outer.map(p => new THREE.Vector2(p[0], p[1])), holes.map(hh => hh.map(p => new THREE.Vector2(p[0], p[1]))));
+  let tot = 0; // earcut winds every triangle the same way; orient them all at once
+  for (const [a, b, c] of tris) { const A = pts[a], B = pts[b], C = pts[c]; tot += (B[0]-A[0])*(C[1]-A[1]) - (B[1]-A[1])*(C[0]-A[0]); }
+  const keep = (tot > 0) === up;
+  for (const [a, b, c] of tris) {
+    const ia = M.vi(pts[a][0], pts[a][1], z), ib = M.vi(pts[b][0], pts[b][1], z), ic = M.vi(pts[c][0], pts[c][1], z);
+    if (keep) M.tri(ia, ib, ic); else M.tri(ia, ic, ib);
+  }
+}
+function walls(M, ring, z0, z1) { // ring: CCW for outer, CW for hole => normals point away from material
+  for (let i = 0; i < ring.length; i++) {
+    const a = ring[i], b = ring[(i+1) % ring.length];
+    const a0 = M.vi(a[0], a[1], z0), b0 = M.vi(b[0], b[1], z0), b1 = M.vi(b[0], b[1], z1), a1 = M.vi(a[0], a[1], z1);
+    M.tri(a0, b0, b1); M.tri(a0, b1, a1);
+  }
+}
+function prism(M, polys, z0, z1) { for (const p of polys) { cap(M, p.outer, p.holes, z1, true); cap(M, p.outer, p.holes, z0, false); walls(M, p.outer, z0, z1); p.holes.forEach(hh => walls(M, hh, z0, z1)); } }
+function circleRing(cx, cy, r, n = 64, cw = false) { const o = []; for (let i = 0; i < n; i++) { const t = (cw ? -1 : 1) * i / n * Math.PI * 2; o.push([cx + r*Math.cos(t), cy + r*Math.sin(t)]); } return o; }
+function basePrism(M, polys, T, pockets, pd) {
+  for (const p of polys) {
+    const mine = pockets.filter(k => inPoly([k.x, k.y], p.outer)).map(k => circleRing(k.x, k.y, k.r, 64, true));
+    cap(M, p.outer, p.holes, T, true);
+    cap(M, p.outer, p.holes.concat(mine), 0, false);
+    walls(M, p.outer, 0, T); p.holes.forEach(hh => walls(M, hh, 0, T));
+    for (const ring of mine) { walls(M, ring, 0, pd); cap(M, ring.slice().reverse(), [], pd, false); }
+  }
+}
+
+// ------------------------------------------------------------------ main model computation
+let MODEL = null;
+function palette() {
+  if (S.mode === 'text') return S.textColors.slice(0, S.bands + 1).map((hex, i) => ({ hex, raised: true, name: i ? 'Band ' + i : 'Letters' }));
+  const P = picCache.centers || [];
+  return P.map((c, i) => { const e = S.picEdits[i] || {}; return { hex: e.hex || rgb2hex(c), raised: e.raised !== false, name: 'Color ' + (i+1), auto: rgb2hex(c) }; });
+}
+function compute() {
+  const msgs = [];
+  let src;
+  if (S.mode === 'picture') { if (!S.img) return null; src = prepPicture(); if (src.empty) return { msgs: [['bad', 'Nothing left of the picture after removing the background. Lower the white tolerance or turn removal off.']] }; }
+  else { src = prepText(); if (src.empty) return null; }
+  const pal = palette();
+  if (S.mode === 'picture' && S.baseIdx === -2) { // first time for this picture: use a near-white color as base if any
+    const wi = pal.findIndex(p => { const [r,g,b] = hex2rgb(p.hex); return r > 225 && g > 225 && b > 225; });
+    S.baseIdx = wi >= 0 && pal.length > 1 ? wi : -1;
+  }
+  const b = Math.max(0, S.border), size = Math.max(10, S.size);
+  const e = S.mode === 'text' ? S.bands * S.bandWidth : 0;   // band growth around the letters (mm)
+  const a = src.aspect;
+  // art box in mm: letters/picture (aspect a, height k) plus e on every side for text bands
+  const box = k => [a*k + 2*e, k + 2*e];
+  let k;
+  if (S.shape === 'circle') { const diag = size - 2*b; let lo = 0, hi = diag; for (let it = 0; it < 60; it++) { const m = (lo + hi) / 2; const [bw, bh] = box(m); if (Math.hypot(bw, bh) > diag) hi = m; else lo = m; } k = lo; }
+  else { const L = size - 2*b; k = Math.min((L - 2*e) / a, L - 2*e); }
+  if (!(k * Math.min(a, 1) >= 3)) return { msgs: [['bad', e > 0 ? 'The outline bands or border are too wide for this size.' : 'The border is too wide for this size.']] };
+  const [aw, ah] = box(k);
+  const W = S.shape === 'circle' ? size : aw + 2*b, H = S.shape === 'circle' ? size : ah + 2*b;
+  const cell = Math.max(Math.max(W, H) / 420, 0.1);
+  const w = Math.ceil(W / cell) + 6, h = Math.ceil(H / cell) + 6;
+  const G = { w, h, cell };
+  // raster art onto grid
+  const cv = new OffscreenCanvas(w, h), cx = cv.getContext('2d', { willReadFrequently: true });
+  cx.imageSmoothingEnabled = true; cx.imageSmoothingQuality = 'high';
+  const lw = (aw - 2*e) / cell, lh = (ah - 2*e) / cell;
+  const c = src.crop, image = S.mode === 'text' ? src.canvas : S.img;
+  cx.drawImage(image, c.sx, c.sy, c.sw, c.sh, (w - lw)/2, (h - lh)/2, lw, lh);
+  const id = cx.getImageData(0, 0, w, h), d = id.data;
+  if (S.mode === 'picture' && S.removeWhite) floodBackground(d, w, h, S.whiteTol);
+  let L = new Int16Array(w*h).fill(-1);
+  if (S.mode === 'picture') {
+    const C = picCache.centers;
+    for (let i = 0; i < w*h; i++) if (d[i*4+3] >= 128) { let bi = 0, bd = Infinity; for (let k = 0; k < C.length; k++) { const dd = cdist(d, i*4, C[k]); if (dd < bd) { bd = dd; bi = k; } } L[i] = bi; }
+    L = modeFilter(L, w, h);
+    removeIslands(L, w, h, Math.PI * (S.speck/2)**2 / (cell*cell));
+  } else {
+    for (let i = 0; i < w*h; i++) if (d[i*4+3] >= 128) L[i] = 0;
+    if (S.bands > 0) {
+      const dist = edt(L.map(v => v >= 0 ? 1 : 0), w, h);
+      for (let i = 0; i < w*h; i++) if (L[i] < 0) { const mm = Math.sqrt(dist[i]) * cell; if (mm <= e + 1e-6) L[i] = Math.min(S.bands, Math.max(1, Math.ceil((mm - 1e-6) / S.bandWidth))); }
+    }
+  }
+  // base mask
+  let base = new Uint8Array(w*h);
+  const X = i => ((i % w) + 0.5 - w/2) * cell, Y = i => -(((i / w) | 0) + 0.5 - h/2) * cell;
+  if (S.shape === 'art') {
+    const occ = fillHoles(L.map(v => v >= 0 ? 1 : 0), w, h);
+    if (b > 0) { const dist = edt(occ, w, h); for (let i = 0; i < w*h; i++) base[i] = Math.sqrt(dist[i]) * cell <= b ? 1 : 0; base = fillHoles(base, w, h); }
+    else base = occ;
+  } else if (S.shape === 'circle') {
+    const R = W/2; for (let i = 0; i < w*h; i++) base[i] = X(i)**2 + Y(i)**2 <= R*R ? 1 : 0;
+  } else {
+    const r = Math.min(Math.max(0, S.corner), W/2, H/2), hx = W/2 - r, hy = H/2 - r;
+    for (let i = 0; i < w*h; i++) { const qx = Math.max(Math.abs(X(i)) - hx, 0), qy = Math.max(Math.abs(Y(i)) - hy, 0); base[i] = qx*qx + qy*qy <= r*r + 1e-9 && Math.abs(X(i)) <= W/2 && Math.abs(Y(i)) <= H/2 ? 1 : 0; }
+  }
+  for (let i = 0; i < w*h; i++) if (!base[i]) L[i] = -1;
+  // which labels are raised
+  const baseIdx = S.mode === 'picture' ? S.baseIdx : -1;
+  const raisedIdx = pal.map((p, i) => p.raised && i !== baseIdx);
+  const areaOf = pal.map(() => 0); for (let i = 0; i < w*h; i++) if (L[i] >= 0) areaOf[L[i]]++;
+  // polygons
+  const basePolys = maskToPolys(base, G, true);
+  if (!basePolys.length) return { msgs: [['bad', 'The magnet came out empty.']] };
+  if (basePolys.length > 1) msgs.push(['warn', `The magnet is in ${basePolys.length} separate pieces. Add a border (step 2) or use a round/rectangle shape to join them.`]);
+  const flat = S.top === 'flat';
+  const hgt = Math.max(0.1, S.raised);
+  const T = flat ? S.thick - hgt : S.thick;
+  if (T < 1) msgs.push(['bad', 'The base is thinner than 1 mm; make it thicker.']);
+  const z0 = T, z1 = T + hgt;
+  const baseHex = baseIdx >= 0 ? pal[baseIdx].hex : S.baseHex;
+  const parts = [];
+  // pockets
+  const R = (S.magDia + S.extra) / 2, pd = S.pocketDepth;
+  if (!S.pockets) S.pockets = autoPockets(1, base, G, R);
+  const pockets = S.pockets.map(p => ({ ...p, r: R, ok: pocketOk(p, R, basePolys) }));
+  pockets.forEach((p, i) => { for (let j = 0; j < i; j++) if (Math.hypot(p.x - pockets[j].x, p.y - pockets[j].y) < 2*R + 1) p.ok = pockets[j].ok = false; });
+  if (pd > T - 0.6) { msgs.push(['bad', `Pocket depth ${pd.toFixed(1)} mm leaves less than 0.6 mm over the magnet (base is ${T.toFixed(1)} mm). Make the base thicker or the pocket shallower.`]); pockets.forEach(p => p.ok = false); }
+  const bad = pockets.filter(p => !p.ok).length;
+  if (bad) msgs.push(['bad', `${bad} magnet pocket${bad > 1 ? 's don’t' : ' doesn’t'} fit where ${bad > 1 ? 'they are' : 'it is'} (red in step 4); ${bad > 1 ? 'they are' : 'it is'} left out of the files.`]);
+  if (!pockets.length) msgs.push(['warn', 'No magnet pockets. Add one in step 4, or glue the magnet on the back.']);
+  const goodPockets = pockets.filter(p => p.ok);
+  const MB = new Mesh(); basePrism(MB, basePolys, T, goodPockets, pd);
+  parts.push({ name: 'Base', hex: baseHex, mesh: MB });
+  if (flat) {
+    const fill = new Uint8Array(w*h); for (let i = 0; i < w*h; i++) fill[i] = base[i] && !(L[i] >= 0 && raisedIdx[L[i]]) ? 1 : 0;
+    const polys = maskToPolys(fill, G, false);
+    if (polys.length) { const M = new Mesh(); prism(M, polys, z0, z1); parts.push({ name: 'Base top', hex: baseHex, mesh: M, sameAsBase: true }); }
+  }
+  pal.forEach((p, k) => {
+    if (!raisedIdx[k] || !areaOf[k]) return;
+    const m = new Uint8Array(w*h); for (let i = 0; i < w*h; i++) m[i] = L[i] === k ? 1 : 0;
+    const polys = maskToPolys(m, G, false); if (!polys.length) return;
+    const M = new Mesh(); prism(M, polys, z0, z1); parts.push({ name: p.name, hex: p.hex, mesh: M });
+  });
+  // filament slots: identical colors share a slot
+  const slots = [];
+  for (const p of parts) { let s = slots.findIndex(x => x.toLowerCase() === p.hex.toLowerCase()); if (s < 0) { slots.push(p.hex); s = slots.length - 1; } p.slot = s + 1; }
+  if (slots.length > 4) msgs.push(['info', `${slots.length} filaments: more than one 4-slot AMS holds.`]);
+  return { G, W, H, T, z1, parts, pockets, base, pal, areaOf, baseIdx, slots, msgs, totalZ: flat ? S.thick : z1 };
+}
+function pocketOk(p, r, polys) {
+  const wall = 1.2; const outer = polys.find(q => inPoly([p.x, p.y], q.outer)); if (!outer) return false;
+  for (let i = 0; i < 48; i++) { const t = i / 48 * Math.PI * 2; const q = [p.x + (r + wall) * Math.cos(t), p.y + (r + wall) * Math.sin(t)]; if (!inPoly(q, outer.outer)) return false; for (const hh of outer.holes) if (inPoly(q, hh)) return false; }
+  return true;
+}
+function autoPockets(n, base, G, R, existing = []) {
+  const { w, h, cell } = G; const out = [...existing];
+  for (let k = 0; k < n; k++) {
+    const blocked = new Uint8Array(w*h);
+    for (let i = 0; i < w*h; i++) { const x = ((i % w) + 0.5 - w/2) * cell, y = -(((i / w) | 0) + 0.5 - h/2) * cell; blocked[i] = !base[i] || out.some(p => Math.hypot(x - p.x, y - p.y) < R + 0.5) ? 1 : 0; }
+    const dist = edt(blocked, w, h); let bi = -1, bd = -1; for (let i = 0; i < w*h; i++) if (dist[i] > bd) { bd = dist[i]; bi = i; }
+    // prefer the center if it is nearly as good
+    const ci = ((h/2)|0)*w + ((w/2)|0); if (dist[ci] >= bd * 0.8 && dist[ci] * cell * cell >= (R + 1.2)**2) bi = ci;
+    out.push({ x: +((((bi % w) + 0.5 - w/2) * cell).toFixed(2)), y: +((-(((bi / w) | 0) + 0.5 - h/2) * cell).toFixed(2)) });
+  }
+  return out.slice(existing.length).length ? out : existing;
+}
+
+// ------------------------------------------------------------------ 3D view
+const canvas = $('#three');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: true });
+renderer.setPixelRatio(window.devicePixelRatio);
+const scene = new THREE.Scene(); scene.background = new THREE.Color('#eef1f5');
+const camera = new THREE.PerspectiveCamera(35, 1, 1, 5000);
+const controls = new OrbitControls(camera, canvas); controls.enableDamping = true;
+scene.add(new THREE.HemisphereLight(0xffffff, 0x8899aa, 1.6));
+const sun = new THREE.DirectionalLight(0xffffff, 1.8); sun.position.set(-60, 80, 160); scene.add(sun);
+const sun2 = new THREE.DirectionalLight(0xffffff, 0.7); sun2.position.set(60, -40, -120); scene.add(sun2);
+let group = new THREE.Group(); scene.add(group);
+let lastFrameKey = '';
+function toGeom(M) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(M.v, 3)); g.setIndex(M.f); const n = g.toNonIndexed(); n.computeVertexNormals(); g.dispose(); return n; }
+function showModel(model) {
+  scene.remove(group); group.traverse(o => { o.geometry && o.geometry.dispose(); o.material && o.material.dispose(); });
+  group = new THREE.Group(); scene.add(group);
+  $('#empty').style.display = model && model.parts ? 'none' : 'flex';
+  if (!model || !model.parts) return;
+  for (const p of model.parts) group.add(new THREE.Mesh(toGeom(p.mesh), new THREE.MeshStandardMaterial({ color: p.hex, roughness: 0.6, metalness: 0, flatShading: true, wireframe: $('#wire').checked, side: THREE.DoubleSide })));
+  const fk = model.W.toFixed(0) + 'x' + model.H.toFixed(0);
+  if (fk !== lastFrameKey) { lastFrameKey = fk; setSide(currentSide); }
+}
+let currentSide = 'front';
+function setSide(side) {
+  currentSide = side; const m = MODEL && MODEL.parts ? MODEL : { W: 76, H: 76, z1: 7 };
+  const dist = Math.max(m.W, m.H) * 2.1;
+  controls.target.set(0, 0, m.z1 / 2);
+  if (side === 'front') camera.position.set(0, -dist * 0.35, dist); else camera.position.set(0, -dist * 0.35, -dist);
+  camera.up.set(0, 1, 0); controls.update();
+}
+function resize() { const r = $('#view').getBoundingClientRect(); renderer.setSize(r.width, r.height, false); camera.aspect = r.width / Math.max(1, r.height); camera.updateProjectionMatrix(); }
+new ResizeObserver(resize).observe($('#view'));
+(function loop() { controls.update(); renderer.render(scene, camera); requestAnimationFrame(loop); })();
+
+// ------------------------------------------------------------------ back-view pocket editor
+const bc = $('#backCanvas'), bx = bc.getContext('2d');
+let baseImg = null, drag = -1;
+function backXf() { const m = MODEL; const s = (bc.width * 0.9) / Math.max(m.W, m.H); return { s, toPx: (x, y) => [bc.width/2 - x*s, bc.height/2 - y*s], toMm: (px, py) => [(bc.width/2 - px) / s, (bc.height/2 - py) / s] }; }
+function drawBack() {
+  bx.clearRect(0, 0, bc.width, bc.height);
+  if (!MODEL || !MODEL.parts) return;
+  const { G, base } = MODEL; const { s, toPx } = backXf();
+  if (!baseImg || baseImg.src !== base) {
+    const c = new OffscreenCanvas(G.w, G.h), x = c.getContext('2d'), im = x.createImageData(G.w, G.h);
+    const [r, g, b] = hex2rgb(MODEL.parts[0].hex); const dark = (r + g + b) / 3 > 200;
+    for (let i = 0; i < G.w*G.h; i++) if (base[i]) { im.data[i*4] = dark ? 205 : r; im.data[i*4+1] = dark ? 210 : g; im.data[i*4+2] = dark ? 218 : b; im.data[i*4+3] = 255; }
+    x.putImageData(im, 0, 0); baseImg = { src: base, c };
+  }
+  bx.save(); bx.translate(bc.width/2, bc.height/2); bx.scale(-1, 1);
+  const pw = G.w * G.cell * s, ph = G.h * G.cell * s; bx.imageSmoothingEnabled = true; bx.drawImage(baseImg.c, -pw/2, -ph/2, pw, ph); bx.restore();
+  MODEL.pockets.forEach((p, i) => {
+    const [x, y] = toPx(p.x, p.y);
+    bx.beginPath(); bx.arc(x, y, p.r * s, 0, Math.PI*2); bx.fillStyle = p.ok ? 'rgba(47,111,222,.35)' : 'rgba(198,40,40,.45)'; bx.fill();
+    bx.lineWidth = 2; bx.strokeStyle = p.ok ? '#2f6fde' : '#c62828'; bx.stroke();
+    bx.fillStyle = '#1d2330'; bx.font = '600 22px Segoe UI'; bx.textAlign = 'center'; bx.textBaseline = 'middle'; bx.fillText(i+1, x, y);
+  });
+  bx.fillStyle = '#667085'; bx.font = '20px Segoe UI'; bx.textAlign = 'left'; bx.fillText('Back view', 12, 26);
+}
+function evPos(e) { const r = bc.getBoundingClientRect(); return [(e.clientX - r.left) * bc.width / r.width, (e.clientY - r.top) * bc.height / r.height]; }
+bc.addEventListener('pointerdown', e => {
+  if (!MODEL || !MODEL.parts) return; const [px, py] = evPos(e); const { toPx, s } = backXf();
+  drag = MODEL.pockets.findIndex(p => { const [x, y] = toPx(p.x, p.y); return Math.hypot(px - x, py - y) <= p.r * s + 6; });
+  if (drag >= 0) bc.setPointerCapture(e.pointerId);
+});
+bc.addEventListener('pointermove', e => {
+  if (drag < 0) return; const [px, py] = evPos(e); const [x, y] = backXf().toMm(px, py);
+  S.pockets[drag] = { x: +x.toFixed(2), y: +y.toFixed(2) }; MODEL.pockets[drag].x = S.pockets[drag].x; MODEL.pockets[drag].y = S.pockets[drag].y; drawBack();
+});
+bc.addEventListener('pointerup', () => { if (drag >= 0) { drag = -1; schedule(); } });
+
+// ------------------------------------------------------------------ UI
+let step = 0;
+function setStep(n) { step = Math.max(0, Math.min(4, n)); $$('#tabs button').forEach((b, i) => b.classList.toggle('on', i === step)); $$('.pane').forEach((p, i) => p.classList.toggle('on', i === step));
+  $('#back').disabled = step === 0; $('#next').textContent = step === 4 ? 'All set: download below' : 'Next: ' + ['Shape', 'Size', 'Magnets', 'Colors'][step]; $('#next').disabled = step === 4; if (step === 3) drawBack(); }
+$$('#tabs button').forEach((b, i) => b.onclick = () => setStep(i));
+$('#back').onclick = () => setStep(step - 1); $('#next').onclick = () => setStep(step + 1);
+function segBind(sel, key, after) { $$(sel + ' button').forEach(b => b.onclick = () => { $$(sel + ' button').forEach(x => x.classList.toggle('on', x === b)); S[key] = isNaN(+b.dataset.v) ? b.dataset.v : +b.dataset.v; after && after(); schedule(); }); }
+segBind('#modeSeg', 'mode', () => { $('#picBox').hidden = S.mode !== 'picture'; $('#textBox').hidden = S.mode !== 'text'; $('#ncolorsBox').hidden = S.mode !== 'picture'; S.pockets = null; $('#empty').textContent = S.mode === 'picture' ? 'Add a picture to see your magnet here.' : 'Type some text to see your magnet here.'; });
+segBind('#shapeChips', 'shape', () => { $('#cornerRow').hidden = S.shape !== 'rect'; S.pockets = null; });
+segBind('#bandChips', 'bands');
+segBind('#topSeg', 'top');
+segBind('#unitSeg', 'units', showLens);
+$$('#sideSeg button').forEach(b => b.onclick = () => { $$('#sideSeg button').forEach(x => x.classList.toggle('on', x === b)); setSide(b.dataset.v); });
+$('#wire').onchange = () => group.children.forEach(m => m.material.wireframe = $('#wire').checked);
+$('#cornerRow').hidden = true;
+function showLens() { $$('.len').forEach(el => { const mm = S[el.dataset.key]; el.value = S.units === 'in' ? +(mm / 25.4).toFixed(3) : +mm.toFixed(2); el.step = S.units === 'in' ? '0.01' : '0.1'; }); }
+$$('.len').forEach(el => el.oninput = () => { const v = parseFloat(el.value); if (isNaN(v)) return; S[el.dataset.key] = S.units === 'in' ? v * 25.4 : v; if (el.dataset.key === 'size' || el.dataset.key === 'border') S.pockets = S.pockets; schedule(); });
+showLens();
+function numBind(id, key, after) { const el = $('#' + id); el.value = S[key]; el.oninput = () => { const v = parseFloat(el.value); if (isNaN(v)) return; S[key] = v; after && after(); schedule(); }; }
+numBind('whiteTol', 'whiteTol'); numBind('speck', 'speck');
+numBind('magDia', 'magDia'); numBind('extra', 'extra'); numBind('pocketDepth', 'pocketDepth');
+numBind('magThick', 'magThick', () => { S.pocketDepth = +(S.magThick + 0.3).toFixed(2); $('#pocketDepth').value = S.pocketDepth; });
+$$('#magChips button').forEach(b => b.onclick = () => { S.magDia = +b.dataset.d; S.magThick = +b.dataset.t; S.pocketDepth = +(S.magThick + 0.3).toFixed(2); ['magDia', 'magThick', 'pocketDepth'].forEach(k => $('#' + k).value = S[k]); $$('#magChips button').forEach(x => x.classList.toggle('on', x === b)); schedule(); });
+$('#magChips button').classList.add('on');
+$('#removeWhite').onchange = e => { S.removeWhite = e.target.checked; S.pockets = null; schedule(); };
+$('#text').oninput = e => { S.text = e.target.value; schedule(); };
+$('#font').onchange = e => { S.font = e.target.value; $('#customFontRow').hidden = S.font !== 'custom'; schedule(); };
+$('#customFont').oninput = e => { S.customFont = e.target.value; schedule(); };
+$('#fileName').oninput = e => S.fileName = e.target.value;
+$('#addPocket').onclick = () => { if (!MODEL || !MODEL.parts) return; S.pockets = autoPockets(1, MODEL.base, MODEL.G, (S.magDia + S.extra)/2, S.pockets); schedule(); };
+$('#removePocket').onclick = () => { if (S.pockets && S.pockets.length) { S.pockets.pop(); schedule(); } };
+$('#autoPocket').onclick = () => { if (!MODEL || !MODEL.parts) return; const n = Math.max(1, (S.pockets || []).length); S.pockets = autoPockets(n, MODEL.base, MODEL.G, (S.magDia + S.extra)/2); schedule(); };
+$('#promptBtn').onclick = async () => {
+  const p = 'Simple flat vector illustration of [YOUR SUBJECT], sticker style, bold clean shapes, thick dark outline, 3 to 5 solid flat colors, no gradients, no shading, no texture, no small details, no text, centered on a plain pure white background.';
+  try { await navigator.clipboard.writeText(p); $('#promptMsg').textContent = 'Copied. Replace [YOUR SUBJECT] and paste it into your image AI.'; } catch { $('#promptMsg').textContent = p; }
+};
+// picture input
+function loadFile(f) { if (!f || !f.type.startsWith('image/')) return; const url = URL.createObjectURL(f); const img = new Image(); img.onload = () => { S.img = img; S.imgVer++; S.pockets = null; S.baseAuto = true; S.baseIdx = -2;
+  $('#dropInner').innerHTML = ''; const t = img.cloneNode(); $('#dropInner').append(t, Object.assign(document.createElement('small'), { textContent: (f.name || 'pasted image') + ' · click to change' }));
+  if (f.name) { $('#fileName').value = f.name.replace(/\.[^.]+$/, '').replace(/[^\w-]+/g, '_'); S.fileName = $('#fileName').value; }
+  schedule(); }; img.src = url; }
+$('#drop').onclick = () => $('#file').click();
+$('#file').onchange = e => loadFile(e.target.files[0]);
+$('#drop').ondragover = e => { e.preventDefault(); $('#drop').classList.add('over'); };
+$('#drop').ondragleave = () => $('#drop').classList.remove('over');
+$('#drop').ondrop = e => { e.preventDefault(); $('#drop').classList.remove('over'); loadFile(e.dataTransfer.files[0]); };
+window.addEventListener('paste', e => { const it = [...e.clipboardData.items].find(i => i.type.startsWith('image/')); if (it) { if (S.mode !== 'picture') $('#modeSeg button[data-v=picture]').click(); loadFile(it.getAsFile()); } });
+// color step UI
+function buildColorUI() {
+  const nc = $('#ncChips'); if (!nc.children.length) for (let k = 2; k <= 10; k++) { const b = document.createElement('button'); b.textContent = k; b.dataset.v = k; b.onclick = () => { S.ncolors = k; S.baseIdx = -2; S.pockets = S.pockets; schedule(); }; nc.append(b); }
+  $$('#ncChips button').forEach(b => b.classList.toggle('on', +b.dataset.v === S.ncolors));
+  const pal = MODEL && MODEL.pal ? MODEL.pal : palette();
+  const sel = $('#baseSel'); sel.innerHTML = '';
+  sel.append(new Option('Its own color', -1));
+  if (S.mode === 'picture') pal.forEach((p, i) => sel.append(new Option('Same as ' + p.name, i)));
+  sel.value = S.mode === 'picture' ? S.baseIdx : -1;
+  $('#baseHex').value = S.mode === 'picture' && S.baseIdx >= 0 ? pal[S.baseIdx].hex : S.baseHex; $('#baseHex').disabled = S.mode === 'picture' && S.baseIdx >= 0;
+  const tot = MODEL && MODEL.areaOf ? MODEL.areaOf.reduce((a, b) => a + b, 0) || 1 : 1;
+  const list = $('#colorList'); list.innerHTML = '';
+  pal.forEach((p, i) => {
+    const row = document.createElement('div'); row.className = 'colorrow';
+    const ci = Object.assign(document.createElement('input'), { type: 'color', value: p.hex });
+    ci.oninput = () => { if (S.mode === 'text') S.textColors[i] = ci.value; else S.picEdits[i] = { ...(S.picEdits[i] || {}), hex: ci.value }; schedule(false); };
+    const pct = MODEL && MODEL.areaOf ? Math.round(100 * (MODEL.areaOf[i] || 0) / tot) : 0;
+    const nm = document.createElement('div'); nm.innerHTML = `${p.name} <small>${p.hex} · ${pct}%${S.mode === 'picture' && i === S.baseIdx ? ' · base' : ''}</small>`;
+    const rl = document.createElement('label'); rl.style.cssText = 'display:flex;gap:4px;align-items:center;font-size:12.5px';
+    const rc = Object.assign(document.createElement('input'), { type: 'checkbox', checked: p.raised }); rc.disabled = S.mode === 'text';
+    rc.onchange = () => { S.picEdits[i] = { ...(S.picEdits[i] || {}), raised: rc.checked }; schedule(); };
+    rl.append(rc, 'Raised');
+    const rs = document.createElement('button'); rs.className = 'btn'; rs.textContent = '↺'; rs.title = 'Back to the picture’s color'; rs.hidden = S.mode === 'text' || !S.picEdits[i] || !S.picEdits[i].hex;
+    rs.onclick = () => { delete S.picEdits[i].hex; schedule(); };
+    row.append(ci, nm, rl, rs); list.append(row);
+  });
+}
+$('#baseSel').onchange = e => { S.baseIdx = +e.target.value; S.baseAuto = false; schedule(); };
+$('#baseHex').oninput = e => { S.baseHex = e.target.value; schedule(false); };
+
+// ------------------------------------------------------------------ rebuild loop
+let timer = 0;
+function schedule(rebuildUI = true) { clearTimeout(timer); timer = setTimeout(() => run(rebuildUI), 120); }
+function fmtLen(mm) { return S.units === 'in' ? (mm / 25.4).toFixed(2) + ' in' : mm.toFixed(1) + ' mm'; }
+function run(rebuildUI = true) {
+  let model;
+  try { model = compute(); } catch (err) { console.error(err); model = { msgs: [['bad', 'Error: ' + err.message]] }; }
+  MODEL = model; baseImg = null;
+  showModel(model);
+  const ok = !!(model && model.parts);
+  ['#dl3mf', '#dlStl', '#dlStls'].forEach(s => $(s).disabled = !ok);
+  $('#dims').textContent = ok ? `${fmtLen(model.W)} × ${fmtLen(model.H)} × ${fmtLen(model.totalZ)}` : '–';
+  const msgs = (model && model.msgs) || [];
+  let html = msgs.map(([k, t]) => `<div class="msg ${k}">${t}</div>`).join('');
+  if (ok) html = `<div class="filmap">${model.slots.map((h, i) => `<span><i style="background:${h}"></i>Filament ${i+1}: ${model.parts.filter(p => p.slot === i+1 && !p.sameAsBase).map(p => p.name).join(', ')} ${h}</span>`).join('')}</div>` + html;
+  $('#msgs').innerHTML = html;
+  if (rebuildUI || !$('#colorList').children.length) buildColorUI();
+  drawBack(); renderPosTable();
+}
+function renderPosTable() {
+  const t = $('#posTable'); t.innerHTML = '';
+  (S.pockets || []).forEach((p, i) => { const tr = document.createElement('tr');
+    tr.innerHTML = `<td>#${i+1}</td><td>X <input type="number" step="0.5" value="${p.x}"></td><td>Y <input type="number" step="0.5" value="${p.y}"></td>`;
+    const [ix, iy] = tr.querySelectorAll('input'); ix.onchange = () => { p.x = +ix.value; schedule(); }; iy.onchange = () => { p.y = +iy.value; schedule(); }; t.append(tr); });
+}
+
+// ------------------------------------------------------------------ file writers
+const CRC = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+function crc32(b) { let c = 0xFFFFFFFF; for (let i = 0; i < b.length; i++) c = CRC[(c ^ b[i]) & 0xFF] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; }
+function zip(files) { // [{name, data:Uint8Array|string}] stored, no compression
+  const enc = new TextEncoder(), chunks = [], central = []; let off = 0;
+  for (const f of files) {
+    const data = typeof f.data === 'string' ? enc.encode(f.data) : f.data, name = enc.encode(f.name), crc = crc32(data);
+    const h = new DataView(new ArrayBuffer(30)); h.setUint32(0, 0x04034b50, true); h.setUint16(4, 20, true); h.setUint16(8, 0, true); h.setUint32(14, crc, true); h.setUint32(18, data.length, true); h.setUint32(22, data.length, true); h.setUint16(26, name.length, true);
+    h.setUint16(10, 0, true); h.setUint16(12, 0x21, true);
+    chunks.push(new Uint8Array(h.buffer), name, data);
+    const c = new DataView(new ArrayBuffer(46)); c.setUint32(0, 0x02014b50, true); c.setUint16(4, 20, true); c.setUint16(6, 20, true); c.setUint16(14, 0x21, true); c.setUint32(16, crc, true); c.setUint32(20, data.length, true); c.setUint32(24, data.length, true); c.setUint16(28, name.length, true); c.setUint32(42, off, true);
+    central.push(new Uint8Array(c.buffer), name);
+    off += 30 + name.length + data.length;
+  }
+  const csize = central.reduce((a, b) => a + b.length, 0);
+  const e = new DataView(new ArrayBuffer(22)); e.setUint32(0, 0x06054b50, true); e.setUint16(8, files.length, true); e.setUint16(10, files.length, true); e.setUint32(12, csize, true); e.setUint32(16, off, true);
+  return new Blob([...chunks, ...central, new Uint8Array(e.buffer)], { type: 'application/zip' });
+}
+function stlBytes(meshes) {
+  const n = meshes.reduce((a, m) => a + m.f.length / 3, 0); const buf = new ArrayBuffer(84 + 50*n), dv = new DataView(buf); dv.setUint32(80, n, true); let o = 84;
+  for (const M of meshes) for (let t = 0; t < M.f.length; t += 3) {
+    const a = M.f[t]*3, b = M.f[t+1]*3, c = M.f[t+2]*3, v = M.v;
+    const ux = v[b]-v[a], uy = v[b+1]-v[a+1], uz = v[b+2]-v[a+2], wx = v[c]-v[a], wy = v[c+1]-v[a+1], wz = v[c+2]-v[a+2];
+    let nx = uy*wz - uz*wy, ny = uz*wx - ux*wz, nz = ux*wy - uy*wx; const l = Math.hypot(nx, ny, nz) || 1;
+    dv.setFloat32(o, nx/l, true); dv.setFloat32(o+4, ny/l, true); dv.setFloat32(o+8, nz/l, true); o += 12;
+    for (const i of [a, b, c]) { dv.setFloat32(o, v[i], true); dv.setFloat32(o+4, v[i+1], true); dv.setFloat32(o+8, v[i+2], true); o += 12; }
+    o += 2;
+  }
+  return new Uint8Array(buf);
+}
+const uuid = () => crypto.randomUUID();
+const esc = s => String(s).replace(/[<>&"]/g, c => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;' }[c]));
+function make3MF(parts, title, thumb) {
+  // Bambu Studio layout: one object made of parts (one per color), each part assigned to a filament slot.
+  // No Application tag or project settings on purpose: Bambu then keeps your own printer/filament presets
+  // (tested with Bambu Studio 2.x CLI: parts and slots load; a partial project config crashes it).
+  const n = parts.length, pid = n + 1;
+  const ns = 'xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02" xmlns:BambuStudio="http://schemas.bambulab.com/package/2021" xmlns:p="http://schemas.microsoft.com/3dmanufacturing/production/2015/06" requiredextensions="p"';
+  const ob = [`<?xml version="1.0" encoding="UTF-8"?>\n<model unit="millimeter" xml:lang="en-US" ${ns}>\n <metadata name="BambuStudio:3mfVersion">1</metadata>\n <resources>\n`];
+  parts.forEach((p, i) => {
+    ob.push(`  <object id="${i+1}" p:UUID="${uuid()}" type="model">\n   <mesh>\n    <vertices>\n`);
+    const v = p.mesh.v, vs = []; for (let k = 0; k < v.length; k += 3) vs.push(`     <vertex x="${+v[k].toFixed(4)}" y="${+v[k+1].toFixed(4)}" z="${+v[k+2].toFixed(4)}"/>`);
+    ob.push(vs.join('\n'), '\n    </vertices>\n    <triangles>\n');
+    const f = p.mesh.f, ts = []; for (let k = 0; k < f.length; k += 3) ts.push(`     <triangle v1="${f[k]}" v2="${f[k+1]}" v3="${f[k+2]}"/>`);
+    ob.push(ts.join('\n'), '\n    </triangles>\n   </mesh>\n  </object>\n');
+  });
+  ob.push(' </resources>\n <build/>\n</model>\n');
+  const date = new Date().toISOString().slice(0, 10);
+  const main = `<?xml version="1.0" encoding="UTF-8"?>
+<model unit="millimeter" xml:lang="en-US" ${ns}>
+ <metadata name="BambuStudio:3mfVersion">1</metadata>
+ <metadata name="CreationDate">${date}</metadata>
+ <metadata name="ModificationDate">${date}</metadata>
+ <metadata name="Title">${esc(title)}</metadata>
+ <resources>
+  <object id="${pid}" p:UUID="${uuid()}" type="model">
+   <components>
+${parts.map((p, i) => `    <component p:path="/3D/Objects/object_1.model" objectid="${i+1}" p:UUID="${uuid()}" transform="1 0 0 0 1 0 0 0 1 0 0 0"/>`).join('\n')}
+   </components>
+  </object>
+ </resources>
+ <build p:UUID="${uuid()}">
+  <item objectid="${pid}" p:UUID="${uuid()}" transform="1 0 0 0 1 0 0 0 1 128 128 0" printable="1"/>
+ </build>
+</model>
+`;
+  const cfg = `<?xml version="1.0" encoding="UTF-8"?>
+<config>
+  <object id="${pid}">
+    <metadata key="name" value="${esc(title)}"/>
+    <metadata key="extruder" value="${parts[0].slot}"/>
+${parts.map((p, i) => `    <part id="${i+1}" subtype="normal_part">
+      <metadata key="name" value="${esc(p.name)}"/>
+      <metadata key="matrix" value="1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 1"/>
+      <metadata key="extruder" value="${p.slot}"/>
+    </part>`).join('\n')}
+  </object>
+  <plate>
+    <metadata key="plater_id" value="1"/>
+    <metadata key="plater_name" value=""/>
+    <metadata key="locked" value="false"/>${thumb ? '\n    <metadata key="thumbnail_file" value="Metadata/plate_1.png"/>' : ''}
+    <model_instance>
+      <metadata key="object_id" value="${pid}"/>
+      <metadata key="instance_id" value="0"/>
+    </model_instance>
+  </plate>
+  <assemble>
+   <assemble_item object_id="${pid}" instance_id="0" transform="1 0 0 0 1 0 0 0 1 128 128 0" offset="0 0 0" />
+  </assemble>
+</config>
+`;
+  const files = [
+    { name: '[Content_Types].xml', data: `<?xml version="1.0" encoding="UTF-8"?>\n<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">\n <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>\n <Default Extension="model" ContentType="application/vnd.ms-package.3dmanufacturing-3dmodel+xml"/>\n <Default Extension="png" ContentType="image/png"/>\n <Default Extension="config" ContentType="text/xml"/>\n</Types>\n` },
+    { name: '_rels/.rels', data: `<?xml version="1.0" encoding="UTF-8"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">\n <Relationship Target="/3D/3dmodel.model" Id="rel-1" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/>${thumb ? '\n <Relationship Target="/Metadata/plate_1.png" Id="rel-2" Type="http://schemas.openxmlformats.org/package/2006/relationships/metadata/thumbnail"/>' : ''}\n</Relationships>\n` },
+    { name: '3D/3dmodel.model', data: main },
+    { name: '3D/_rels/3dmodel.model.rels', data: `<?xml version="1.0" encoding="UTF-8"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">\n <Relationship Target="/3D/Objects/object_1.model" Id="rel-1" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/>\n</Relationships>\n` },
+    { name: '3D/Objects/object_1.model', data: ob.join('') },
+    { name: 'Metadata/model_settings.config', data: cfg },
+  ];
+  if (thumb) files.push({ name: 'Metadata/plate_1.png', data: thumb });
+  return zip(files);
+}
+function save(blob, name) { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.append(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 2000); }
+function fname() { return (S.fileName || $('#fileName').value || 'magnet').replace(/[^\w-]+/g, '_'); }
+function thumbnail() {
+  const prevSide = currentSide; setSide('front'); const r = renderer.getSize(new THREE.Vector2());
+  renderer.setSize(512, 512, false); camera.aspect = 1; camera.updateProjectionMatrix(); renderer.render(scene, camera);
+  const url = renderer.domElement.toDataURL('image/png'); resize(); setSide(prevSide);
+  const bin = atob(url.split(',')[1]); const u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return u;
+}
+$('#dl3mf').onclick = () => { if (MODEL && MODEL.parts) save(make3MF(MODEL.parts, fname(), thumbnail()), fname() + '.3mf'); };
+$('#dlStl').onclick = () => { if (MODEL && MODEL.parts) save(new Blob([stlBytes(MODEL.parts.map(p => p.mesh))]), fname() + '.stl'); };
+$('#dlStls').onclick = () => { if (!MODEL || !MODEL.parts) return; const groups = {}; MODEL.parts.forEach(p => (groups[p.slot] = groups[p.slot] || []).push(p));
+  save(zip(Object.entries(groups).map(([s, ps]) => ({ name: `${fname()}_${s}_${ps.filter(p => !p.sameAsBase).map(p => p.name).join('+').replace(/\s+/g, '')}_${ps[0].hex.slice(1)}.stl`, data: stlBytes(ps.map(p => p.mesh)) }))), fname() + '_stls.zip'); };
+$('#fitTest').onclick = () => { // small disc with one pocket, base thickness only
+  const R = (S.magDia + S.extra) / 2, T = S.top === 'flat' ? S.thick - S.raised : S.thick; const ring = circleRing(0, 0, R + 4, 96);
+  const M = new Mesh(); basePrism(M, [{ outer: ring, holes: [] }], T, [{ x: 0, y: 0, r: R }], S.pocketDepth);
+  save(new Blob([stlBytes([M])]), `fit_test_${S.magDia}x${S.magThick}.stl`);
+};
+window.__mm = { S, compute: () => MODEL, make3MF, stlBytes, Mesh, prism, basePrism, circleRing, run };
+setStep(0); buildColorUI(); run();
+</script>
+</body>
+</html>
