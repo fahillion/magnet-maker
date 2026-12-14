@@ -22,7 +22,8 @@ Our own take on the idea behind paid online "fridge magnet builder" tools; nothi
    filled, grown by the border) or a fixed outline (rectangle, square, circle, oval, hexagon, octagon, heart,
    star, shield, badge, cloud) with the artwork fitted inside. "Round the corners" is a morphological close +
    open of that mask, so it rounds any shape, including silhouettes.
-3. Each mask is traced with marching squares, simplified, triangulated (earcut) and extruded into a
+3. Each mask is lightly blurred (3x3 binomial) and traced with marching squares at the 0.5 level, with the crossing
+   points interpolated along grid edges (smooth outlines, no stair steps; neighbors share the same points), simplified, triangulated (earcut) and extruded into a
    closed, watertight mesh. Color masks are opened and closed with a 3x3 kernel first, so no feature or
    gap is thinner than 3 cells (which would leave open mesh edges after simplifying); such thin bits are handed
    to the neighboring color first, so the base doesn't show through. Every mesh is checked for open edges: a

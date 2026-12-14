@@ -245,9 +245,14 @@ for (const c in SEGS) CASES[c] = SEGS[c].map(([a, b]) => {
   const A = EDGE_PT[a], B = EDGE_PT[b], P = CORNER[ins];
   return (B[0]-A[0])*(P[1]-A[1]) - (B[1]-A[1])*(P[0]-A[0]) > 0 ? [a, b] : [b, a];
 });
-function traceRings(mask, w, h) {
+// Contours of a field (values 0..1 at cell centers) at level 0.5. Crossing points are interpolated along each grid
+// edge, so outlines are smooth instead of stair-stepped; a crossing belongs to the edge, so two colors that share a
+// boundary (their fields add up to 1 there) get exactly the same points.
+function traceRings(F, w, h) {
   const W2 = w + 2, next = new Int32Array(W2*(h+2)*2).fill(-1);
-  const at = (x, y) => (x >= 0 && y >= 0 && x < w && y < h && mask[y*w+x]) ? 1 : 0;
+  const val = (x, y) => (x >= 0 && y >= 0 && x < w && y < h) ? F[y*w+x] : 0;
+  const at = (x, y) => val(x, y) >= 0.5 ? 1 : 0;
+  const lerp = (a, b) => Math.min(0.98, Math.max(0.02, (0.5 - a) / (b - a)));
   const key = (cx, cy, t) => ((cy+1)*W2 + (cx+1))*2 + t;
   const ek = (x, y, e) => e === 0 ? key(x, y, 0) : e === 2 ? key(x, y+1, 0) : e === 3 ? key(x, y, 1) : key(x+1, y, 1);
   const starts = [];
@@ -256,7 +261,8 @@ function traceRings(mask, w, h) {
     if (c === 0 || c === 15) continue;
     for (const [a, b] of CASES[c]) { const s = ek(x, y, a); next[s] = ek(x, y, b); starts.push(s); }
   }
-  const pt = k => { const t = k & 1, r = k >> 1, cx = r % W2 - 1, cy = ((r / W2) | 0) - 1; return t ? [cx, cy + .5] : [cx + .5, cy]; };
+  const pt = k => { const t = k & 1, r = k >> 1, cx = r % W2 - 1, cy = ((r / W2) | 0) - 1;
+    return t ? [cx, cy + lerp(val(cx, cy), val(cx, cy+1))] : [cx + lerp(val(cx, cy), val(cx+1, cy)), cy]; };
   const rings = [];
   for (const s of starts) {
     if (next[s] < 0) continue;
@@ -283,7 +289,6 @@ function simplifyRing(r, tol) {
   const a = dpOpen(r.slice(0, far+1), tol), b = dpOpen(r.slice(far).concat([r[0]]), tol);
   return a.concat(b.slice(1, -1));
 }
-function chaikin(r, n) { for (let k = 0; k < n; k++) { const o = []; for (let i = 0; i < r.length; i++) { const p = r[i], q = r[(i+1) % r.length]; o.push([.75*p[0]+.25*q[0], .75*p[1]+.25*q[1]], [.25*p[0]+.75*q[0], .25*p[1]+.75*q[1]]); } r = o; } return r; }
 function cleanRing(r) { // drop near-duplicate and collinear points (they make zero-area triangles)
   let changed = true;
   while (changed && r.length > 3) {
@@ -300,12 +305,17 @@ function cleanRing(r) { // drop near-duplicate and collinear points (they make z
   return r;
 }
 export function inPoly(p, r) { let c = false; for (let i = 0, j = r.length-1; i < r.length; j = i++) { if (((r[i][1] > p[1]) !== (r[j][1] > p[1])) && (p[0] < (r[j][0]-r[i][0]) * (p[1]-r[i][1]) / (r[j][1]-r[i][1]) + r[i][0])) c = !c; } return c; }
-function maskToPolys(mask, G, smooth, tol = 0.35) {
+function blur121(m, w, h) { // 3x3 binomial blur of a 0/1 mask
+  const t = new Float32Array(w*h), o = new Float32Array(w*h);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = y*w+x; t[i] = (2*m[i] + (x > 0 ? m[i-1] : 0) + (x < w-1 ? m[i+1] : 0)) / 4; }
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = y*w+x; o[i] = (2*t[i] + (y > 0 ? t[i-w] : 0) + (y < h-1 ? t[i+w] : 0)) / 4; }
+  return o;
+}
+function maskToPolys(mask, G, smooth, tol = 0.2) {
   const { w, h, cell } = G;
   if (!smooth) mask = openMask(mask, w, h);
-  let rings = traceRings(mask, w, h).map(r => {
-    let s = (tol > 0 ? simplifyRing(r, tol) : r).map(([x, y]) => [(x + 0.5 - w/2) * cell, -(y + 0.5 - h/2) * cell]);
-    if (smooth) s = chaikin(s, 2); // outer shape only: smoothing color edges could make neighbors touch (open mesh edges)
+  let rings = traceRings(blur121(mask, w, h), w, h).map(r => {
+    const s = (tol > 0 ? simplifyRing(r, tol) : r).map(([x, y]) => [(x + 0.5 - w/2) * cell, -(y + 0.5 - h/2) * cell]);
     return cleanRing(s);
   }).filter(r => r.length >= 3 && Math.abs(area(r)) > cell*cell*1.5);
   if (!rings.length) return [];
