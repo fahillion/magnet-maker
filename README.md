@@ -12,18 +12,27 @@ Our own take on the idea behind paid online "fridge magnet builder" tools; nothi
 ## How it works
 
 1. Picture: downscaled, white background flood-filled away (optional), colors reduced with k-means,
-   specks below the clean-up size merged into neighbors. Text: rendered with a system font, outline
+   specks below the clean-up size merged into neighbors. Each grid cell is colored by majority vote over up
+   to 3x3 source pixels, and a pixel that is a blend of two palette colors (an anti-aliased edge) goes to one
+   of those two, so edges don't turn into speckles of a third color. Text: rendered with a system font, outline
    bands grown with a distance transform.
-2. Everything is rasterized onto a grid of about 420 cells across the longest side. The outside shape is a
+2. Everything is rasterized onto a grid whose cell is a third of "Smallest detail" (default 0.4 mm, one
+   nozzle line; range 0.2-1.2 mm; at most 900 cells across). The outside shape is a
    mask on the same grid: Silhouette (the artwork's own outline with its background flood-filled away, holes
    filled, grown by the border) or a fixed outline (rectangle, square, circle, oval, hexagon, octagon, heart,
    star, shield, badge, cloud) with the artwork fitted inside. "Round the corners" is a morphological close +
    open of that mask, so it rounds any shape, including silhouettes.
 3. Each mask is traced with marching squares, simplified, triangulated (earcut) and extruded into a
    closed, watertight mesh. Color masks are opened and closed with a 3x3 kernel first, so no feature or
-   gap is thinner than 3 cells (which would leave open mesh edges after simplifying). The base gets the magnet pockets cut into its bottom face.
+   gap is thinner than 3 cells (which would leave open mesh edges after simplifying); such thin bits are handed
+   to the neighboring color first, so the base doesn't show through. Every mesh is checked for open edges: a
+   failing outline is rebuilt unsimplified, and earcut T-junctions (diagonals through collinear points) are split.
+   The base gets the magnet pockets cut into its bottom face.
 4. Exports: Bambu Studio 3MF (one object, one part per color, each part on its own filament slot;
    identical colors share a slot), a single-color STL, a zip of one STL per filament, and a fit-test disc.
+
+Preview: no tone mapping, and the lights are calibrated so a face pointing at the viewer shows exactly the
+part's hex color (checked pixel for pixel). Real print color still depends on the filament.
 
 ## Bambu 3MF notes (tested 2026-12-14 with the Bambu Studio CLI on this PC)
 

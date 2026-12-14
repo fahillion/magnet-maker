@@ -5,7 +5,7 @@ import { SHAPES, rawShape, compute, palette, autoPockets, Mesh, prism, basePrism
 
 // ------------------------------------------------------------------ state (lengths in mm)
 const S = {
-  mode: 'picture', img: null, imgVer: 0, removeWhite: true, whiteTol: 40, speck: 1.2,
+  mode: 'picture', img: null, imgVer: 0, removeWhite: true, whiteTol: 40, speck: 0.5, minFeature: 0.4,
   text: 'Hello', font: 'block', customFont: '', bands: 1, bandWidth: 2.5,
   textColors: ['#d62828', '#ffffff', '#1d3557', '#f4c430'],
   shape: 'silhouette', border: 2, round: 2, artScale: 100,
@@ -21,6 +21,7 @@ let MODEL = null;
 const FIELDS = {
   whiteTol: { label: 'White tolerance', min: 0, max: 120, step: 5, unit: '', dec: 0, pic: true },
   speck: { label: 'Clean up specks under', min: 0, max: 5, step: 0.1, unit: 'mm' },
+  minFeature: { label: 'Smallest detail', min: 0.2, max: 1.2, step: 0.05, unit: 'mm', dec: 2 },
   bandWidth: { label: 'Band width', min: 0.5, max: 8, step: 0.1, unit: 'len' },
   border: { label: 'Border around the artwork', min: 0, max: 15, step: 0.1, unit: 'len', pocketsReset: true },
   round: { label: 'Round the corners', min: 0, max: 20, step: 0.1, unit: 'len' },
@@ -81,14 +82,16 @@ shapeUI();
 const canvas = $('#three');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, preserveDrawingBuffer: true });
 renderer.setPixelRatio(window.devicePixelRatio);
-renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.05;
+renderer.toneMapping = THREE.NoToneMapping; // true colors: no film-style curve
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(32, 1, 1, 5000);
 const controls = new OrbitControls(camera, canvas); controls.enableDamping = true; controls.dampingFactor = 0.08;
-scene.add(new THREE.HemisphereLight(0xdfe8ff, 0x1a2230, 1.5));
-const key = new THREE.DirectionalLight(0xffffff, 2.4); key.position.set(-70, 90, 170); scene.add(key);
-const rim = new THREE.DirectionalLight(0x9db8ff, 1.0); rim.position.set(120, -60, 60); scene.add(rim);
-const back = new THREE.DirectionalLight(0xffffff, 0.8); back.position.set(40, -40, -150); scene.add(back);
+// Lighting calibrated so a face pointing at the viewer shows exactly its filament color (Lambert: color * (ambient +
+// key * cos) / PI = color when ambient + key * cos = PI); sides and slopes come out darker, never brighter.
+const KEY_DIR = new THREE.Vector3(-0.25, 0.3, 1).normalize(), AMB = 0.45 * Math.PI, KEY = 0.55 * Math.PI / KEY_DIR.z;
+scene.add(new THREE.AmbientLight(0xffffff, AMB));
+const key = new THREE.DirectionalLight(0xffffff, KEY); key.position.copy(KEY_DIR).multiplyScalar(200); scene.add(key);
+const keyBack = new THREE.DirectionalLight(0xffffff, KEY); keyBack.position.set(-KEY_DIR.x * 200, KEY_DIR.y * 200, -KEY_DIR.z * 200); scene.add(keyBack);
 let group = new THREE.Group(); scene.add(group);
 let frameKey = '', side = 'front';
 function toGeom(M) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(M.v, 3)); g.setIndex(M.f); const n = g.toNonIndexed(); n.computeVertexNormals(); g.dispose(); return n; }
@@ -97,7 +100,7 @@ function showModel(m) {
   group = new THREE.Group(); scene.add(group);
   const ok = !!(m && m.parts); $('#empty').hidden = ok;
   if (!ok) return;
-  for (const p of m.parts) group.add(new THREE.Mesh(toGeom(p.mesh), new THREE.MeshStandardMaterial({ color: p.hex, roughness: 0.55, metalness: 0.02, flatShading: true, wireframe: $('#wire').checked })));
+  for (const p of m.parts) group.add(new THREE.Mesh(toGeom(p.mesh), new THREE.MeshLambertMaterial({ color: p.hex, flatShading: true, wireframe: $('#wire').checked })));
   const fk = Math.round(m.W) + 'x' + Math.round(m.H); if (fk !== frameKey) { frameKey = fk; setSide(side); }
 }
 function setSide(s) {
@@ -370,5 +373,5 @@ $('#fitTest').onclick = () => {
   save(new Blob([stlBytes([M])]), `fit_test_${S.magDia}x${S.magThick}.stl`);
 };
 
-window.__mm = { S, compute: () => MODEL, make3MF, stlBytes, Mesh, prism, basePrism, circleRing, run, hex2rgb };
+window.__mm = { S, camera, controls, compute: () => MODEL, make3MF, stlBytes, Mesh, prism, basePrism, circleRing, run, hex2rgb };
 setStep(0); buildColorUI(); run();

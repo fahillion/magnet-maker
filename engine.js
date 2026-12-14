@@ -170,12 +170,12 @@ export function fillHoles(m, w, h) {
   for (let i = 0; i < w*h; i++) out[i] = out[i] ? 0 : 1;
   return out;
 }
-function modeFilter(L, w, h) {
-  const out = new Int16Array(L), cnt = new Map();
+function modeFilter(L, w, h) { // 3x3 majority vote (labels are -1..15)
+  const out = new Int16Array(L), cnt = new Int32Array(17);
   for (let y = 1; y < h-1; y++) for (let x = 1; x < w-1; x++) {
-    cnt.clear(); let best = L[y*w+x], bn = 0;
-    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const v = L[(y+dy)*w + x+dx]; cnt.set(v, (cnt.get(v) || 0) + 1); }
-    for (const [v, c] of cnt) if (c > bn || (c === bn && v === L[y*w+x])) { bn = c; best = v; }
+    const c0 = L[y*w+x]; cnt.fill(0); let best = c0, bn = 0;
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) cnt[L[(y+dy)*w + x+dx] + 1]++;
+    for (let v = 0; v < 17; v++) if (cnt[v] > bn || (cnt[v] === bn && v - 1 === c0)) { bn = cnt[v]; best = v - 1; }
     if (bn >= 5) out[y*w+x] = best;
   }
   return out;
@@ -206,6 +206,35 @@ function dil3(m, w, h) { const o = new Uint8Array(w*h); for (let y = 1; y < h-1;
 // Open (drop slivers too thin to print) then close (fill gaps too thin to print): every feature and gap is then
 // at least 3 cells wide, so simplified outlines can never touch each other (which would leave open mesh edges).
 function openMask(m, w, h) { return ero3(dil3(dil3(ero3(m, w, h), w, h), w, h), w, h); }
+
+// Lines and gaps thinner than 3 cells can't be meshed (or printed) cleanly. Instead of dropping them (which let the
+// base color show through), hand each such cell to its neighboring color. -1 inside the base counts as a color too.
+function absorbThin(L, base, w, h) {
+  for (let pass = 0; pass < 2; pass++) {
+    const thin = new Uint8Array(w*h), labels = new Set();
+    for (let i = 0; i < w*h; i++) if (base[i]) labels.add(L[i]);
+    let n = 0;
+    for (const q of labels) {
+      const m = new Uint8Array(w*h); for (let i = 0; i < w*h; i++) m[i] = base[i] && L[i] === q ? 1 : 0;
+      const o = dil3(ero3(m, w, h), w, h);
+      for (let i = 0; i < w*h; i++) if (m[i] && !o[i]) { thin[i] = 1; n++; }
+    }
+    if (!n) return;
+    for (let it = 0; it < 60 && n; it++) { // grow the surviving colors into the thin cells
+      const take = [];
+      for (let i = 0; i < w*h; i++) {
+        if (!thin[i]) continue;
+        const x = i % w, y = (i / w) | 0, votes = new Map();
+        for (const j of [x > 0 ? i-1 : -1, x < w-1 ? i+1 : -1, y > 0 ? i-w : -1, y < h-1 ? i+w : -1, x > 0 && y > 0 ? i-w-1 : -1, x < w-1 && y > 0 ? i-w+1 : -1, x > 0 && y < h-1 ? i+w-1 : -1, x < w-1 && y < h-1 ? i+w+1 : -1])
+          if (j >= 0 && base[j] && !thin[j]) votes.set(L[j], (votes.get(L[j]) || 0) + 1);
+        let best = null, bn = 0; for (const [v, c] of votes) if (c > bn) { bn = c; best = v; }
+        if (best !== null) take.push(i, best);
+      }
+      for (let k = 0; k < take.length; k += 2) { L[take[k]] = take[k+1]; thin[take[k]] = 0; n--; }
+      if (!take.length) break;
+    }
+  }
+}
 
 // ------------------------------------------------------------------ marching squares -> polygons (mm)
 const EDGE_PT = [[.5,0],[1,.5],[.5,1],[0,.5]], CORNER = [[0,0],[1,0],[1,1],[0,1]], CBIT = [8,4,2,1], EDGE_CORNERS = [[0,1],[1,2],[2,3],[3,0]];
@@ -271,12 +300,12 @@ function cleanRing(r) { // drop near-duplicate and collinear points (they make z
   return r;
 }
 export function inPoly(p, r) { let c = false; for (let i = 0, j = r.length-1; i < r.length; j = i++) { if (((r[i][1] > p[1]) !== (r[j][1] > p[1])) && (p[0] < (r[j][0]-r[i][0]) * (p[1]-r[i][1]) / (r[j][1]-r[i][1]) + r[i][0])) c = !c; } return c; }
-function maskToPolys(mask, G, smooth) {
+function maskToPolys(mask, G, smooth, tol = 0.35) {
   const { w, h, cell } = G;
   if (!smooth) mask = openMask(mask, w, h);
   let rings = traceRings(mask, w, h).map(r => {
-    let s = simplifyRing(r, 0.35).map(([x, y]) => [(x + 0.5 - w/2) * cell, -(y + 0.5 - h/2) * cell]);
-    if (smooth) s = chaikin(s, 2);
+    let s = (tol > 0 ? simplifyRing(r, tol) : r).map(([x, y]) => [(x + 0.5 - w/2) * cell, -(y + 0.5 - h/2) * cell]);
+    if (smooth) s = chaikin(s, 2); // outer shape only: smoothing color edges could make neighbors touch (open mesh edges)
     return cleanRing(s);
   }).filter(r => r.length >= 3 && Math.abs(area(r)) > cell*cell*1.5);
   if (!rings.length) return [];
@@ -304,10 +333,39 @@ function cap(M, outer, holes, z, up) {
   let tot = 0; // earcut winds every triangle the same way; orient them all at once
   for (const [a, b, c] of tris) { const A = pts[a], B = pts[b], C = pts[c]; tot += (B[0]-A[0])*(C[1]-A[1]) - (B[1]-A[1])*(C[0]-A[0]); }
   const keep = (tot > 0) === up;
-  for (const [a, b, c] of tris) {
+  for (const [a, b, c] of fixTJunctions(tris, pts, outer, holes)) {
     const ia = M.vi(pts[a][0], pts[a][1], z), ib = M.vi(pts[b][0], pts[b][1], z), ic = M.vi(pts[c][0], pts[c][1], z);
     if (keep) M.tri(ia, ib, ic); else M.tri(ia, ic, ib);
   }
+}
+// earcut can draw a diagonal straight through a vertex that lies exactly on it (collinear outline points), leaving a
+// T-junction: an open edge in the mesh. Find triangle edges that are neither an outline edge nor shared, and split
+// the triangle at any outline vertex lying on such an edge.
+function fixTJunctions(tris, pts, outer, holes) {
+  const key = (a, b) => a * 1048576 + b, E = new Set();
+  for (const [a, b, c] of tris) { E.add(key(a, b)); E.add(key(b, c)); E.add(key(c, a)); }
+  const ring = new Set(); let off = 0;
+  for (const r of [outer, ...holes]) { for (let i = 0; i < r.length; i++) { const a = off + i, b = off + (i + 1) % r.length; ring.add(key(a, b)); ring.add(key(b, a)); } off += r.length; }
+  const open = (a, b) => !ring.has(key(a, b)) && !E.has(key(b, a));
+  if (!tris.some(([a, b, c]) => open(a, b) || open(b, c) || open(c, a))) return tris;
+  const on = (a, b) => { // vertices strictly inside segment a-b
+    const A = pts[a], B = pts[b], dx = B[0]-A[0], dy = B[1]-A[1], L2 = dx*dx + dy*dy; if (!L2) return -1;
+    let best = -1, bt = 2;
+    for (let i = 0; i < pts.length; i++) {
+      if (i === a || i === b) continue; const P = pts[i], t = ((P[0]-A[0])*dx + (P[1]-A[1])*dy) / L2;
+      if (t <= 1e-6 || t >= 1 - 1e-6) continue;
+      if (Math.abs(dx*(P[1]-A[1]) - dy*(P[0]-A[0])) / Math.sqrt(L2) < 1e-5 && t < bt) { bt = t; best = i; }
+    }
+    return best;
+  };
+  const out = [], split = (a, b, c, d = 0) => {
+    if (d < 64) for (const [p, q, r] of [[a, b, c], [b, c, a], [c, a, b]]) {
+      if (!open(p, q)) continue; const m = on(p, q); if (m >= 0) { split(p, m, r, d+1); split(m, q, r, d+1); return; }
+    }
+    out.push([a, b, c]);
+  };
+  for (const [a, b, c] of tris) split(a, b, c);
+  return out;
 }
 function walls(M, ring, z0, z1) { // ring CCW for outer, CW for hole: normals point away from material
   for (let i = 0; i < ring.length; i++) {
@@ -326,6 +384,20 @@ export function basePrism(M, polys, T, pockets, pd) {
     walls(M, p.outer, 0, T); p.holes.forEach(hh => walls(M, hh, 0, T));
     for (const ring of mine) { walls(M, ring, 0, pd); cap(M, ring.slice().reverse(), [], pd, false); }
   }
+}
+
+export function isClosed(M) { // every edge used exactly once in each direction
+  const e = new Set(); const f = M.f;
+  for (let t = 0; t < f.length; t += 3) for (let k = 0; k < 3; k++) { const key = f[t+k] * 4194304 + f[t + (k+1) % 3]; if (e.has(key)) return false; e.add(key); }
+  for (const key of e) { const a = Math.floor(key / 4194304), b = key % 4194304; if (!e.has(b * 4194304 + a)) return false; }
+  return true;
+}
+// Build a mesh from a mask; if simplifying the outline made it invalid (rare: a thin bent shape whose simplified
+// halves cross), rebuild from the exact traced outline, which is always valid.
+function solid(mask, G, smooth, build) {
+  let polys = maskToPolys(mask, G, smooth), M = new Mesh(); if (!polys.length) return null; build(M, polys);
+  if (!isClosed(M)) { polys = maskToPolys(mask, G, false, 0); M = new Mesh(); build(M, polys); }
+  return { M, polys };
 }
 
 // ------------------------------------------------------------------ the model
@@ -349,6 +421,27 @@ function fitInShape(poly, H, a, e, b, size) { // biggest art (height k) whose bo
     if (lo > best.k * 1.01) best = { k: lo, cy };
   }
   return best;
+}
+// Nearest palette color, but a pixel that lies on the line between two palette colors (an anti-aliased edge between
+// them) goes to the nearer of those two instead of to some third color that happens to be closest.
+function blendAwareNearest(C) {
+  const K = C.length, sw = [Math.SQRT2, 2, Math.sqrt(3)], P = C.map(c => c.map((v, i) => v * sw[i]));
+  return (a, i) => {
+    const p = [a[i] * sw[0], a[i+1] * sw[1], a[i+2] * sw[2]];
+    let bi = 0, bd = Infinity; const dist = new Array(K);
+    for (let q = 0; q < K; q++) { const d = (p[0]-P[q][0])**2 + (p[1]-P[q][1])**2 + (p[2]-P[q][2])**2; dist[q] = d; if (d < bd) { bd = d; bi = q; } }
+    if (bd < 1500) return bi;                                    // within ~13 levels of a palette color: a real pixel of it
+    let best = -1, bb = bd * 0.25;                               // blend must explain it 2x better (in distance)
+    for (let A = 0; A < K; A++) for (let B = A + 1; B < K; B++) {
+      if (A === bi || B === bi) continue;
+      const u = [P[B][0]-P[A][0], P[B][1]-P[A][1], P[B][2]-P[A][2]], v = [p[0]-P[A][0], p[1]-P[A][1], p[2]-P[A][2]];
+      const uu = u[0]*u[0] + u[1]*u[1] + u[2]*u[2]; if (!uu) continue;
+      const t = (u[0]*v[0] + u[1]*v[1] + u[2]*v[2]) / uu; if (t < 0.1 || t > 0.9) continue;
+      const d = (v[0]-t*u[0])**2 + (v[1]-t*u[1])**2 + (v[2]-t*u[2])**2;
+      if (d < bb) { bb = d; best = dist[A] < dist[B] ? A : B; }
+    }
+    return best >= 0 ? best : bi;
+  };
 }
 export function compute(S) {
   const msgs = [];
@@ -381,7 +474,9 @@ export function compute(S) {
   if (!(k * Math.min(a, 1) >= 3)) return { msgs: [['bad', 'There is no room for the artwork: make the magnet bigger, or the border' + (e ? ' or outline bands' : '') + ' smaller.']] };
   const [aw, ah] = box(k);
   const roundR = Math.max(0, S.round);
-  const cell = Math.max(Math.max(W, H) / 420, 0.1);
+  // Grid fineness follows the smallest detail: features and gaps are kept down to 3 cells = minF.
+  const minF = Math.min(2, Math.max(0.2, S.minFeature || 0.4));
+  const cell = Math.max(Math.max(W, H) / 900, minF / 3);
   const pad = Math.ceil(roundR / cell) + 4;
   const w = Math.ceil(W / cell) + 2*pad, h = Math.ceil(H / cell) + 2*pad, G = { w, h, cell };
   const toPx = (x, y) => [x / cell + w/2, -y / cell + h/2];
@@ -397,8 +492,28 @@ export function compute(S) {
     if (S.removeWhite) d.set(dd); }
   let L = new Int16Array(w*h).fill(-1);
   if (S.mode === 'picture') {
-    const C = picCache.centers;
-    for (let i = 0; i < w*h; i++) if (d[i*4+3] >= 128) { let bi = 0, bd = Infinity; for (let q = 0; q < C.length; q++) { const dd = cdist(d, i*4, C[q]); if (dd < bd) { bd = dd; bi = q; } } L[i] = bi; }
+    // Label at up to 3x the grid resolution, then each cell takes the majority: blended edge pixels (anti-aliasing,
+    // e.g. orange text on dark green reading as red) are outvoted instead of becoming speckles of a third color.
+    const C = picCache.centers, f = Math.max(1, Math.min(3, Math.floor(c.sw / lw)));
+    let sd = d;
+    if (f > 1) {
+      const fx = new OffscreenCanvas(w*f, h*f).getContext('2d', { willReadFrequently: true });
+      fx.imageSmoothingEnabled = true; fx.imageSmoothingQuality = 'high';
+      fx.drawImage(S.img, c.sx, c.sy, c.sw, c.sh, (acx - lw/2) * f, (acy - lh/2) * f, lw * f, lh * f);
+      sd = fx.getImageData(0, 0, w*f, h*f).data;
+      if (S.removeWhite) floodBackground(sd, w*f, h*f, S.whiteTol);
+    }
+    const W2 = w*f, cnt = new Int32Array(C.length + 1), nearest = blendAwareNearest(C);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      cnt.fill(0);
+      for (let sy = 0; sy < f; sy++) for (let sx = 0; sx < f; sx++) {
+        const j = (y*f + sy) * W2 + x*f + sx;
+        if (sd[j*4+3] < 128) { cnt[0]++; continue; }
+        cnt[nearest(sd, j*4) + 1]++;
+      }
+      let best = 0; for (let q = 1; q <= C.length; q++) if (cnt[q] > cnt[best]) best = q;
+      L[y*w+x] = best - 1;
+    }
     L = modeFilter(L, w, h);
     removeIslands(L, w, h, Math.PI * (S.speck/2)**2 / (cell*cell));
   } else {
@@ -422,11 +537,12 @@ export function compute(S) {
   }
   base = fillHoles(roundMask(base, w, h, roundR / cell), w, h);
   for (let i = 0; i < w*h; i++) if (!base[i]) L[i] = -1;
+  absorbThin(L, base, w, h);
   // layers
   const baseIdx = S.mode === 'picture' ? S.baseIdx : -1;
   const raisedIdx = pal.map((p, i) => p.raised && i !== baseIdx);
   const areaOf = pal.map(() => 0); for (let i = 0; i < w*h; i++) if (L[i] >= 0) areaOf[L[i]]++;
-  const basePolys = maskToPolys(base, G, true);
+  let basePolys = maskToPolys(base, G, true);
   if (!basePolys.length) return { msgs: [['bad', 'The magnet came out empty.']] };
   if (basePolys.length > 1) msgs.push(['warn', `The magnet is in ${basePolys.length} separate pieces. Add a border or more corner rounding, or pick a closed shape.`]);
   const flat = S.top === 'flat', hgt = Math.max(0.1, S.raised);
@@ -442,21 +558,24 @@ export function compute(S) {
   if (bad) msgs.push(['bad', `${bad} magnet pocket${bad > 1 ? 's don’t' : ' doesn’t'} fit (red in step 4) and ${bad > 1 ? 'are' : 'is'} left out of the files.`]);
   if (!pockets.length) msgs.push(['warn', 'No magnet pockets. Add one in step 4, or glue the magnet on the back.']);
   const parts = [];
-  const MB = new Mesh(); basePrism(MB, basePolys, T, pockets.filter(p => p.ok), pd);
+  const okp = pockets.filter(p => p.ok);
+  let MB = new Mesh(); basePrism(MB, basePolys, T, okp, pd);
+  if (!isClosed(MB)) { basePolys = maskToPolys(base, G, false, 0); MB = new Mesh(); basePrism(MB, basePolys, T, okp, pd); }
   parts.push({ name: 'Base', hex: baseHex, mesh: MB });
   if (flat) {
     const fill = new Uint8Array(w*h); for (let i = 0; i < w*h; i++) fill[i] = base[i] && !(L[i] >= 0 && raisedIdx[L[i]]) ? 1 : 0;
-    const polys = maskToPolys(fill, G, false);
-    if (polys.length) { const M = new Mesh(); prism(M, polys, T, T + hgt); parts.push({ name: 'Base top', hex: baseHex, mesh: M, sameAsBase: true }); }
+    const r = solid(fill, G, false, (M, polys) => prism(M, polys, T, T + hgt));
+    if (r) parts.push({ name: 'Base top', hex: baseHex, mesh: r.M, sameAsBase: true });
   }
   pal.forEach((p, q) => {
     if (!raisedIdx[q] || !areaOf[q]) return;
     const m = new Uint8Array(w*h); for (let i = 0; i < w*h; i++) m[i] = L[i] === q ? 1 : 0;
-    const polys = maskToPolys(m, G, false); if (!polys.length) return;
-    const M = new Mesh(); prism(M, polys, T, T + hgt); parts.push({ name: p.name, hex: p.hex, mesh: M });
+    const r = solid(m, G, false, (M, polys) => prism(M, polys, T, T + hgt)); if (!r) return;
+    parts.push({ name: p.name, hex: p.hex, mesh: r.M });
   });
   const slots = [];
   for (const p of parts) { let s = slots.findIndex(x => x.toLowerCase() === p.hex.toLowerCase()); if (s < 0) { slots.push(p.hex); s = slots.length - 1; } p.slot = s + 1; }
+  if (minF < 0.4) msgs.push(['info', `Details down to ${minF.toFixed(2)} mm are kept. A 0.4 mm nozzle draws lines about 0.4 mm wide, so anything thinner may print blobby or drop out.`]);
   if (slots.length > 4) msgs.push(['info', `${slots.length} filaments: more than one 4-slot AMS holds.`]);
   return { G, W, H, T, z1: T + hgt, parts, pockets, base, pal, areaOf, baseIdx, slots, msgs, totalZ: flat ? S.thick : T + hgt };
 }
