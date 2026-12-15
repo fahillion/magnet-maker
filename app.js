@@ -185,6 +185,18 @@ $('#text').oninput = e => { S.text = e.target.value; schedule(); };
 $('#font').onchange = e => { S.font = e.target.value; $('#customFontRow').hidden = S.font !== 'custom'; schedule(); };
 $('#customFont').oninput = e => { S.customFont = e.target.value; schedule(); };
 $('#fileName').oninput = e => S.fileName = e.target.value;
+// Start over: clear the design by reloading. Form fields are set back to their defaults first, so browsers that restore
+// field values on reload (Firefox) don't bring the old design's settings back.
+$('#startOver').onclick = () => {
+  if (MODEL && MODEL.parts && !confirm('Start over with a new magnet? The current design will be cleared.')) return;
+  $$('input, textarea, select').forEach(el => {
+    if (el.type === 'checkbox' || el.type === 'radio') el.checked = el.defaultChecked;
+    else if (el.type === 'file') el.value = '';
+    else if (el.tagName === 'SELECT') [...el.options].forEach(o => o.selected = o.defaultSelected);
+    else el.value = el.defaultValue;
+  });
+  location.reload();
+};
 $('#stampOn').onchange = e => { S.stamp = e.target.checked; schedule(false); };
 $('#stampLogo').onchange = e => { S.stampLogo = e.target.checked; schedule(false); };
 $('#stampText').oninput = e => { S.stampText = e.target.value; schedule(false); };

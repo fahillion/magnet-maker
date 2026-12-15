@@ -72,6 +72,8 @@ location /magnets/ {
    and a fit-test disc to check that a magnet fits before printing the whole thing.
 5. **Colors**: number of colors, which color is the base, and each color's shade.
 
+"Start over" (top right) clears everything for a new magnet.
+
 Then download:
 
 - **3MF for Bambu Studio**: one object, one part per color, each on its own filament slot (parts of the same
