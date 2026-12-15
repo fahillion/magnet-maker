@@ -266,7 +266,9 @@ function run(rebuildUI = true) {
   const ok = !!(m && m.parts);
   ['#dl3mf', '#dlStl', '#dlStls'].forEach(s => $(s).disabled = !ok);
   $('#dims').textContent = ok ? `${fmtLen(m.W)} × ${fmtLen(m.H)} × ${fmtLen(m.totalZ)}` : '–';
-  $('#filmap').innerHTML = ok ? m.slots.map((h, i) => `<span><i style="background:${h}"></i><b>${i+1}</b> ${m.parts.filter(p => p.slot === i+1 && !p.sameAsBase).map(p => p.name).join(', ')}</span>`).join('') : '';
+  // Each filament with its RGB numbers (Bambu Studio's color picker takes Red/Green/Blue); click one to copy its hex.
+  $('#filmap').innerHTML = ok ? m.slots.map((h, i) => { const [r, g, b] = hex2rgb(h);
+    return `<span title="Click to copy ${h.toUpperCase()}" data-hex="${h.toUpperCase()}"><i style="background:${h}"></i><b>${i+1}</b> ${m.parts.filter(p => p.slot === i+1 && !p.sameAsBase).map(p => p.name).join(', ')}<em>R ${r} · G ${g} · B ${b}</em></span>`; }).join('') : '';
   const orient = m && m.parts ? [faceDown() ? ['info', 'Exports face down: the picture prints flat on the plate and the magnet pockets open on top (no supports). Press or glue the magnets in after printing.']
     : ['warn', 'Raised colors export face up, so the pockets are bridged over from the plate. For a flat face and open pockets, choose Flat (inlaid) in step 3.']] : [];
   $('#msgs').innerHTML = orient.concat((m && m.msgs) || []).map(([k, t]) => `<div class="msg ${k}">${t}</div>`).join('');
@@ -274,6 +276,10 @@ function run(rebuildUI = true) {
   drawBack(); renderPosTable();
 }
 
+$('#filmap').onclick = e => { const sp = e.target.closest('[data-hex]'); if (!sp) return;
+  const h = sp.dataset.hex, done = () => toast(`Copied ${h}`);
+  (navigator.clipboard && isSecureContext ? navigator.clipboard.writeText(h) : Promise.reject()).then(done, () => {
+    const t = Object.assign(document.createElement('textarea'), { value: h }); document.body.append(t); t.select(); document.execCommand('copy'); t.remove(); done(); }); };
 // ------------------------------------------------------------------ files
 const CRC = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
 function crc32(b) { let c = 0xFFFFFFFF; for (let i = 0; i < b.length; i++) c = CRC[(c ^ b[i]) & 0xFF] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; }
@@ -306,10 +312,32 @@ function stlBytes(meshes) {
 const uuid = () => { const b = crypto.getRandomValues(new Uint8Array(16)); b[6] = (b[6] & 15) | 64; b[8] = (b[8] & 63) | 128;
   const h = [...b].map(x => x.toString(16).padStart(2, '0')).join(''); return `${h.slice(0,8)}-${h.slice(8,12)}-${h.slice(12,16)}-${h.slice(16,20)}-${h.slice(20)}`; };
 const esc = s => String(s).replace(/[<>&"]/g, c => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;' }[c]));
-function make3MF(parts, title, thumb) {
+// Bambu project settings: with them, Bambu Studio loads the filament colors (and the P3C printer, 0.20mm Standard,
+// PLA Basic). Bambu only reads them from a file that names Bambu Studio as its Application, and then they must be a
+// complete config, so bambu/p3c.js holds a full one for a single filament and this repeats it for each color.
+let P3C = null; import('./bambu/p3c.js').then(m => P3C = m.default).catch(() => {});
+function flushVol(a, b) { // rough purge volume (mm³) from color a to b: going lighter needs much more
+  const A = hex2rgb(a), B = hex2rgb(b), L = c => 0.2126*c[0] + 0.7152*c[1] + 0.0722*c[2];
+  const d = Math.hypot(A[0]-B[0], A[1]-B[1], A[2]-B[2]) / 441.7, up = Math.max(0, L(B) - L(A)) / 255;
+  return Math.round(Math.min(800, 107 + 250*d + 450*up));
+}
+function bambuProject(slots) {
+  const N = slots.length, hex = slots.map(h => h.toUpperCase()), s = JSON.parse(JSON.stringify(P3C.settings));
+  for (const [k, b] of Object.entries(P3C.per)) {
+    if (!Array.isArray(s[k])) continue; const blk = s[k].slice(0, b);
+    s[k] = hex.flatMap((_, i) => k === 'filament_self_index' ? blk.map(() => String(i + 1)) : blk);
+  }
+  s.filament_colour = hex; s.filament_multi_colour = hex;
+  s.filament_dev_value_count = s.filament_dev_value_count.map(e => { const [k, n] = e.split(':'); return k + ':' + Array(N).fill(n).join(','); });
+  s.different_settings_to_system = Array(N + 2).fill('');
+  s.wipe_tower_x = s.wipe_tower_x.map(() => '15'); s.wipe_tower_y = s.wipe_tower_y.map(() => '15'); // purge tower in the front-left corner, clear of the magnet
+  s.flush_volumes_matrix = hex.flatMap((a, i) => hex.map((b, j) => String(i === j ? 0 : flushVol(a, b))));
+  return s;
+}
+function make3MF(parts, title, thumb, project = null) {
   // Bambu Studio layout: one object made of parts (one per color), each part on its own filament slot.
-  // No Application tag or project settings on purpose: Bambu then keeps your own printer and filament presets
-  // (tested with the Bambu Studio 2.x CLI: parts and slots load; a partial project config crashes it).
+  // Without project settings there is no Application tag: Bambu then keeps your own printer and filament presets
+  // (a partial project config with the tag crashes it). With them (P3C switch on) the tag is added.
   const pid = parts.length + 1;
   const ns = 'xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02" xmlns:BambuStudio="http://schemas.bambulab.com/package/2021" xmlns:p="http://schemas.microsoft.com/3dmanufacturing/production/2015/06" requiredextensions="p"';
   const ob = [`<?xml version="1.0" encoding="UTF-8"?>\n<model unit="millimeter" xml:lang="en-US" ${ns}>\n <metadata name="BambuStudio:3mfVersion">1</metadata>\n <resources>\n`];
@@ -324,7 +352,7 @@ function make3MF(parts, title, thumb) {
   const date = new Date().toISOString().slice(0, 10);
   const main = `<?xml version="1.0" encoding="UTF-8"?>
 <model unit="millimeter" xml:lang="en-US" ${ns}>
- <metadata name="BambuStudio:3mfVersion">1</metadata>
+ ${project ? `<metadata name="Application">BambuStudio-${project.version || '02.04.00.70'}</metadata>\n ` : ''}<metadata name="BambuStudio:3mfVersion">1</metadata>
  <metadata name="CreationDate">${date}</metadata>
  <metadata name="ModificationDate">${date}</metadata>
  <metadata name="Title">${esc(title)}</metadata>
@@ -375,6 +403,7 @@ ${parts.map((p, i) => `    <part id="${i+1}" subtype="normal_part">
     { name: 'Metadata/model_settings.config', data: cfg },
   ];
   if (thumb) files.push({ name: 'Metadata/plate_1.png', data: thumb });
+  if (project) files.push({ name: 'Metadata/project_settings.config', data: JSON.stringify(project, null, 4) });
   return zip(files);
 }
 function save(blob, name) { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.append(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 2000); toast('Saved ' + name); }
@@ -396,7 +425,9 @@ function printParts(parts) {
   let Z = 0; for (const p of parts) for (let k = 2; k < p.mesh.v.length; k += 3) Z = Math.max(Z, p.mesh.v[k]);
   return parts.map(p => ({ ...p, mesh: flipMesh(p.mesh, Z) }));
 }
-$('#dl3mf').onclick = () => { if (MODEL && MODEL.parts) save(make3MF(printParts(MODEL.parts), fname(), thumbnail()), fname() + '.3mf'); };
+$('#dl3mf').onclick = () => { if (!MODEL || !MODEL.parts) return;
+  const project = $('#bambuCfg').checked && P3C ? bambuProject(MODEL.slots) : null;
+  save(make3MF(printParts(MODEL.parts), fname(), thumbnail(), project), fname() + '.3mf'); };
 $('#dlStl').onclick = () => { if (MODEL && MODEL.parts) save(new Blob([stlBytes(printParts(MODEL.parts).map(p => p.mesh))]), fname() + '.stl'); };
 $('#dlStls').onclick = () => { if (!MODEL || !MODEL.parts) return; const g = {}; printParts(MODEL.parts).forEach(p => (g[p.slot] = g[p.slot] || []).push(p));
   save(zip(Object.entries(g).map(([s, ps]) => ({ name: `${fname()}_${s}_${ps.filter(p => !p.sameAsBase).map(p => p.name).join('+').replace(/\s+/g, '')}_${ps[0].hex.slice(1)}.stl`, data: stlBytes(ps.map(p => p.mesh)) }))), fname() + '_stls.zip'); };
@@ -406,5 +437,5 @@ $('#fitTest').onclick = () => {
   save(new Blob([stlBytes([flipMesh(M, T)])]), `fit_test_${S.magDia}x${S.magThick}.stl`); // pocket up, like the magnet
 };
 
-window.__mm = { S, camera, controls, compute: () => MODEL, printParts, make3MF, stlBytes, Mesh, prism, basePrism, circleRing, run, hex2rgb };
+window.__mm = { S, bambuProject, getP3C: () => P3C, camera, controls, compute: () => MODEL, printParts, make3MF, stlBytes, Mesh, prism, basePrism, circleRing, run, hex2rgb };
 setStep(0); buildColorUI(); run();

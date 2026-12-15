@@ -77,7 +77,12 @@ location /magnets/ {
 Then download:
 
 - **3MF for Bambu Studio**: one object, one part per color, each on its own filament slot (parts of the same
-  color share a slot). Open it, set your filament colors to match the "Filament N" list on the page, and slice.
+  color share a slot). With **P3C settings + colors** on (the default), the file also carries a complete Bambu
+  project config (printer Bambu Lab P3C 0.4 nozzle, 0.20mm Standard, Bambu PLA Basic), so Bambu Studio opens it
+  with every filament already in its color. Turn it off to keep your own printer and filament presets; then set
+  each filament's color by hand from the list under the download buttons, which shows each color's Red, Green and
+  Blue numbers (what Bambu's color picker asks for; click one to copy its hex code).
+  Either way, the **Print plate** dialog is where you pick which AMS slot feeds each filament.
 - **Single-color STL**: the whole magnet as one piece.
 - **STL per color (.zip)**: one STL per filament, for other slicers' multi-material setups.
 
@@ -119,10 +124,15 @@ The 3D preview uses calibrated lighting, so a face pointing at you shows exactly
 
 ### Bambu 3MF notes
 
-The 3MF deliberately has no `Application` tag and no `project_settings.config`. With the Bambu tag and missing
-or partial project settings, the Bambu Studio command line crashed, and a full project config would carry someone
-else's printer presets. Without them, Bambu Studio keeps your printer and filament presets and still loads each
-part on its filament slot. Tested with Bambu Studio and the P3C 0.4 mm profiles: it sliced with no supports.
+Bambu Studio reads filament colors only from a 3MF that names Bambu Studio as its `Application`, and with that tag
+a partial `project_settings.config` crashes it, so the file has to carry a complete project config.
+`bambu/p3c.js` is one, rebuilt from Bambu's stock profiles by `tools/make_bambu_template.py` for a single
+filament; the app repeats the per-filament values for each color, fills in rough purge volumes from the colors
+(use **Purging volumes > Auto-calculate** in Bambu Studio for its own numbers) and puts the purge tower in the
+front-left corner. For another printer, run the script on a project saved for that printer and change the profile
+names at its top. With the switch off, the 3MF has no `Application` tag and no project config, and Bambu keeps your
+presets. Tested with the Bambu Studio command line, 1 to 5 colors and magnets up to 150 mm: colors load, slices
+succeed, no supports.
 
 ## Files
 
@@ -131,6 +141,7 @@ part on its filament slot. Tested with Bambu Studio and the P3C 0.4 mm profiles:
 | `index.html`, `app.css` | Page and dark UI |
 | `app.js` | Steps, 3D preview, pocket editor, file exports (3MF, STL, zip) |
 | `engine.js` | Artwork to meshes: color reduction, outlines, shapes, pockets, maker's mark |
+| `bambu/p3c.js`, `tools/make_bambu_template.py` | Bambu project config put in the 3MF (P3C), and the script that builds it |
 | `vendor/` | three.js 0.170 and OrbitControls (MIT, see `vendor/LICENSE-three.txt`) |
 
 ## License
