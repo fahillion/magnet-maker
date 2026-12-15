@@ -12,6 +12,7 @@ const S = {
   units: 'in', size: 76.2, thick: 6.35, raised: 0.8, top: 'flat',
   magDia: 25, magThick: 4, extra: 0.3, pocketDepth: 4.3, pockets: null,
   ncolors: 4, picEdits: [], baseIdx: -1, baseHex: '#ffffff',
+  stamp: true, stampLogo: true, stampText: 'DudeLabs', // maker's mark engraved on the back
 };
 const $ = s => document.querySelector(s);
 const $$ = s => [...document.querySelectorAll(s)];
@@ -125,7 +126,8 @@ function drawBack() {
   const { G, base } = MODEL, { s, toPx } = xf();
   if (!baseImg || baseImg.src !== base) {
     const c = new OffscreenCanvas(G.w, G.h), x = c.getContext('2d'), im = x.createImageData(G.w, G.h);
-    for (let i = 0; i < G.w*G.h; i++) if (base[i]) { im.data[i*4] = 58; im.data[i*4+1] = 72; im.data[i*4+2] = 94; im.data[i*4+3] = 255; }
+    const st = MODEL.stamp;
+    for (let i = 0; i < G.w*G.h; i++) if (base[i]) { const m = st && st[i]; im.data[i*4] = m ? 150 : 58; im.data[i*4+1] = m ? 164 : 72; im.data[i*4+2] = m ? 186 : 94; im.data[i*4+3] = 255; }
     x.putImageData(im, 0, 0); baseImg = { src: base, c };
   }
   bx.save(); bx.translate(bc.width/2, bc.height/2); bx.scale(-1, 1);
@@ -183,6 +185,9 @@ $('#text').oninput = e => { S.text = e.target.value; schedule(); };
 $('#font').onchange = e => { S.font = e.target.value; $('#customFontRow').hidden = S.font !== 'custom'; schedule(); };
 $('#customFont').oninput = e => { S.customFont = e.target.value; schedule(); };
 $('#fileName').oninput = e => S.fileName = e.target.value;
+$('#stampOn').onchange = e => { S.stamp = e.target.checked; schedule(false); };
+$('#stampLogo').onchange = e => { S.stampLogo = e.target.checked; schedule(false); };
+$('#stampText').oninput = e => { S.stampText = e.target.value; schedule(false); };
 function toast(t) { const el = $('#toast'); el.textContent = t; el.classList.add('on'); clearTimeout(el._t); el._t = setTimeout(() => el.classList.remove('on'), 2600); }
 $('#promptBtn').onclick = async () => {
   const p = 'Simple flat vector illustration of [YOUR SUBJECT], sticker style, bold clean shapes, thick dark outline, 3 to 5 solid flat colors, no gradients, no shading, no texture, no small details, no text, centered on a plain pure white background.';

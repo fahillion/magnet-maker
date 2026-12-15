@@ -111,6 +111,13 @@
       <div class="row" style="justify-content:flex-start;gap:8px;flex-wrap:wrap">
         <button class="btn sm" id="addPocket">+ Add</button><button class="btn sm" id="removePocket">− Remove</button><button class="btn sm" id="autoPocket">Auto-place</button><button class="btn sm" id="fitTest">Fit-test STL</button>
       </div>
+      <div class="group" style="margin-top:14px">
+        <div class="gt">Maker&rsquo;s mark</div>
+        <div class="row"><span>Engrave a mark on the back</span><label class="switch"><input type="checkbox" id="stampOn" checked><i></i></label></div>
+        <div class="row"><span>Logo</span><label class="switch"><input type="checkbox" id="stampLogo" checked><i></i></label></div>
+        <div class="row"><span>Text</span><input type="text" id="stampText" value="DudeLabs" maxlength="24" style="flex:1;max-width:60%"></div>
+        <p class="hint">Cut 0.4 mm into the back, in the clear space above or below the pockets (shown light in the back view). It prints on top, so it needs no supports.</p>
+      </div>
       <details><summary>Exact positions (mm from center, seen from the front)</summary><table class="pos" id="posTable"></table></details>
     </div>
 

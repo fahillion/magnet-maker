@@ -386,13 +386,18 @@ function walls(M, ring, z0, z1) { // ring CCW for outer, CW for hole: normals po
 }
 export function prism(M, polys, z0, z1) { for (const p of polys) { cap(M, p.outer, p.holes, z1, true); cap(M, p.outer, p.holes, z0, false); walls(M, p.outer, z0, z1); p.holes.forEach(hh => walls(M, hh, z0, z1)); } }
 export function circleRing(cx, cy, r, n = 64, cw = false) { const o = []; for (let i = 0; i < n; i++) { const t = (cw ? -1 : 1) * i / n * Math.PI * 2; o.push([cx + r*Math.cos(t), cy + r*Math.sin(t)]); } return o; }
-export function basePrism(M, polys, T, pockets, pd) {
+export function basePrism(M, polys, T, pockets, pd, eng = null) {
   for (const p of polys) {
     const mine = pockets.filter(k => inPoly([k.x, k.y], p.outer)).map(k => circleRing(k.x, k.y, k.r, 64, true));
+    // engraved back stamp: regions cut eng.depth into the back; their own holes (letter counters) stay at z 0
+    const E = eng ? eng.polys.filter(q => inPoly(q.outer[0], p.outer)) : [];
+    const islands = E.flatMap(q => q.holes), inIsland = q => islands.some(hh => inPoly(q.outer[0], hh));
     cap(M, p.outer, p.holes, T, true);
-    cap(M, p.outer, p.holes.concat(mine), 0, false);
+    cap(M, p.outer, p.holes.concat(mine, E.filter(q => !inIsland(q)).map(q => q.outer)), 0, false);
     walls(M, p.outer, 0, T); p.holes.forEach(hh => walls(M, hh, 0, T));
     for (const ring of mine) { walls(M, ring, 0, pd); cap(M, ring.slice().reverse(), [], pd, false); }
+    for (const hh of islands) cap(M, hh.slice().reverse(), E.filter(q => inPoly(q.outer[0], hh)).map(q => q.outer), 0, false);
+    for (const q of E) { for (const r of [q.outer, ...q.holes]) walls(M, r.slice().reverse(), 0, eng.depth); cap(M, q.outer, q.holes, eng.depth, false); }
   }
 }
 
@@ -453,6 +458,53 @@ function blendAwareNearest(C) {
     return best >= 0 ? best : bi;
   };
 }
+// ------------------------------------------------------------------ back stamp (maker's mark engraved on the back)
+// The mark is a logo plus a line of text, cut STAMP.depth deep into the back, placed in the biggest clear spot near the
+// middle (away from the edge and the magnet pockets). It reads correctly when the magnet is turned over sideways.
+// To use your own logo, change drawLogo(): it draws into a 100 x 100 box, y pointing down.
+export const STAMP = { depth: 0.4, margin: 1.2, minH: 3.5, maxH: 5.5, font: 'bold 96px Arial, Helvetica, sans-serif' };
+function drawLogo(cx) { // the WWIU arrow mark: seven triangles in a 200-unit square, drawn at half scale
+  const T = [[50,50,100,0,150,50],[0,100,50,50,50,100],[150,50,200,100,150,100],[0,100,50,150,0,150],[200,100,200,150,150,150],[50,150,100,200,50,200],[150,150,150,200,100,200]];
+  cx.beginPath(); for (const t of T) { cx.moveTo(t[0]/2, t[1]/2); cx.lineTo(t[2]/2, t[3]/2); cx.lineTo(t[4]/2, t[5]/2); cx.closePath(); } cx.fill();
+}
+function makeStamp(S, base, G, pockets, W, H) {
+  const { w, h, cell } = G, txt = String(S.stampText || '').trim().slice(0, 24), logo = !!S.stampLogo;
+  if (!txt && !logo) return null;
+  const mc = new OffscreenCanvas(8, 8).getContext('2d'); mc.font = STAMP.font;
+  const tm = txt ? mc.measureText(txt) : null, tl = tm ? tm.actualBoundingBoxLeft : 0, tw = tm ? tm.actualBoundingBoxLeft + tm.actualBoundingBoxRight : 0;
+  const lw = logo ? 100 : 0, gap = logo && txt ? 22 : 0, U = lw + gap + tw, A = U / 100; // design units: 100 tall
+  // cells the stamp may cover: inside the base by the margin, and clear of every pocket by the margin
+  const inv = new Uint8Array(w*h); for (let i = 0; i < w*h; i++) inv[i] = base[i] ? 0 : 1;
+  const d = edt(inv, w, h), mc2 = (STAMP.margin / cell) ** 2, blocked = new Uint8Array(w*h);
+  for (let i = 0; i < w*h; i++) {
+    if (d[i] < mc2) { blocked[i] = 1; continue; }
+    const x = ((i % w) + 0.5 - w/2) * cell, y = -(((i / w) | 0) + 0.5 - h/2) * cell;
+    for (const p of pockets) if (Math.hypot(x - p.x, y - p.y) < p.r + STAMP.margin) { blocked[i] = 1; break; }
+  }
+  const W1 = w + 1, I = new Int32Array(W1 * (h + 1));
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) I[(y+1)*W1 + x+1] = blocked[y*w+x] + I[y*W1 + x+1] + I[(y+1)*W1 + x] - I[y*W1 + x];
+  const hMax = Math.min(STAMP.maxH, Math.max(STAMP.minH, 0.08 * Math.max(W, H))), step = Math.max(1, Math.round(0.5 / cell));
+  let at = null;
+  for (let hs = hMax; hs >= STAMP.minH - 1e-9 && !at; hs -= 0.25) {
+    if (A * hs > 0.75 * W) continue;
+    const rw = Math.ceil(A * hs / cell), rh = Math.ceil(hs / cell); let bs = Infinity;
+    for (let y0 = 0; y0 + rh <= h; y0 += step) for (let x0 = 0; x0 + rw <= w; x0 += step) {
+      if (I[(y0+rh)*W1 + x0+rw] - I[y0*W1 + x0+rw] - I[(y0+rh)*W1 + x0] + I[y0*W1 + x0]) continue;
+      const cx = (x0 + rw/2 - w/2) * cell, cy = -(y0 + rh/2 - h/2) * cell, sc = 2 * Math.abs(cx) + Math.abs(cy);
+      if (sc < bs) { bs = sc; at = { cx, cy, hs }; }
+    }
+  }
+  if (!at) return null;
+  const c = new OffscreenCanvas(w, h).getContext('2d', { willReadFrequently: true }), k = at.hs / 100 / cell;
+  c.setTransform(-k, 0, 0, k, at.cx / cell + w/2, -at.cy / cell + h/2); // mirrored in x: the back is seen from behind
+  c.translate(-U/2, -50); c.fillStyle = '#000';
+  if (logo) drawLogo(c);
+  if (txt) { c.font = STAMP.font; c.fillText(txt, lw + gap + tl, 50 + (tm.actualBoundingBoxAscent - tm.actualBoundingBoxDescent) / 2); }
+  const px = c.getImageData(0, 0, w, h).data, E = new Uint8Array(w*h);
+  for (let i = 0; i < w*h; i++) E[i] = px[i*4+3] >= 128 && !blocked[i] ? 1 : 0;
+  return { mask: E, ...at };
+}
+
 export function compute(S) {
   const msgs = [];
   let src;
@@ -569,8 +621,19 @@ export function compute(S) {
   if (!pockets.length) msgs.push(['warn', 'No magnet pockets. Add one in step 4, or glue the magnet on the back.']);
   const parts = [];
   const okp = pockets.filter(p => p.ok);
-  let MB = new Mesh(); basePrism(MB, basePolys, T, okp, pd);
-  if (!isClosed(MB)) { basePolys = maskToPolys(base, G, false, 0); MB = new Mesh(); basePrism(MB, basePolys, T, okp, pd); }
+  let stamp = null, eng = null;
+  if (S.stamp) {
+    stamp = makeStamp(S, base, G, okp, W, H);
+    if (stamp && STAMP.depth > T - 0.6) stamp = null;
+    if (stamp) eng = { polys: maskToPolys(stamp.mask, G, false), depth: STAMP.depth };
+    else msgs.push(['info', 'There is no clear spot on the back for the maker’s mark, so it is left off. A bigger magnet or fewer pockets makes room.']);
+  }
+  let MB = new Mesh(); basePrism(MB, basePolys, T, okp, pd, eng);
+  if (!isClosed(MB)) {
+    basePolys = maskToPolys(base, G, false, 0); if (eng) eng.polys = maskToPolys(stamp.mask, G, false, 0);
+    MB = new Mesh(); basePrism(MB, basePolys, T, okp, pd, eng);
+    if (!isClosed(MB) && eng) { eng = stamp = null; MB = new Mesh(); basePrism(MB, basePolys, T, okp, pd); msgs.push(['warn', 'The maker’s mark could not be cut cleanly here and is left off.']); }
+  }
   parts.push({ name: 'Base', hex: baseHex, mesh: MB });
   if (flat) {
     const fill = new Uint8Array(w*h); for (let i = 0; i < w*h; i++) fill[i] = base[i] && !(L[i] >= 0 && raisedIdx[L[i]]) ? 1 : 0;
@@ -587,7 +650,7 @@ export function compute(S) {
   for (const p of parts) { let s = slots.findIndex(x => x.toLowerCase() === p.hex.toLowerCase()); if (s < 0) { slots.push(p.hex); s = slots.length - 1; } p.slot = s + 1; }
   if (minF < 0.4) msgs.push(['info', `Details down to ${minF.toFixed(2)} mm are kept. A 0.4 mm nozzle draws lines about 0.4 mm wide, so anything thinner may print blobby or drop out.`]);
   if (slots.length > 4) msgs.push(['info', `${slots.length} filaments: more than one 4-slot AMS holds.`]);
-  return { G, W, H, T, z1: T + hgt, parts, pockets, base, pal, areaOf, baseIdx, slots, msgs, totalZ: flat ? S.thick : T + hgt };
+  return { G, W, H, T, z1: T + hgt, parts, pockets, stamp: stamp && stamp.mask, base, pal, areaOf, baseIdx, slots, msgs, totalZ: flat ? S.thick : T + hgt };
 }
 function pocketOk(p, r, polys) {
   const wall = 1.2, outer = polys.find(q => inPoly([p.x, p.y], q.outer)); if (!outer) return false;
