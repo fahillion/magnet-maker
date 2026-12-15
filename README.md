@@ -29,7 +29,10 @@ Our own take on the idea behind paid online "fridge magnet builder" tools; nothi
    to the neighboring color first, so the base doesn't show through. Every mesh is checked for open edges: a
    failing outline is rebuilt unsimplified, and earcut T-junctions (diagonals through collinear points) are split.
    The base gets the magnet pockets cut into its bottom face.
-4. Exports: Bambu Studio 3MF (one object, one part per color, each part on its own filament slot;
+4. Print orientation: Flat (inlaid), the default, exports face down (turned over about X): the picture is the
+   first layers on the plate and the magnet pockets open upward, so no supports; magnets are pressed or glued in
+   afterwards. Raised colors export face up. Checked with the Bambu CLI and the P3C 0.4 profiles: no supports.
+5. Exports: Bambu Studio 3MF (one object, one part per color, each part on its own filament slot;
    identical colors share a slot), a single-color STL, a zip of one STL per filament, and a fit-test disc.
 
 Preview: no tone mapping, and the lights are calibrated so a face pointing at the viewer shows exactly the

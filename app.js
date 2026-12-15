@@ -9,7 +9,7 @@ const S = {
   text: 'Hello', font: 'block', customFont: '', bands: 1, bandWidth: 2.5,
   textColors: ['#d62828', '#ffffff', '#1d3557', '#f4c430'],
   shape: 'silhouette', border: 2, round: 2, artScale: 100,
-  units: 'in', size: 76.2, thick: 6.35, raised: 0.8, top: 'raised',
+  units: 'in', size: 76.2, thick: 6.35, raised: 0.8, top: 'flat',
   magDia: 25, magThick: 4, extra: 0.3, pocketDepth: 4.3, pockets: null,
   ncolors: 4, picEdits: [], baseIdx: -1, baseHex: '#ffffff',
 };
@@ -250,7 +250,9 @@ function run(rebuildUI = true) {
   ['#dl3mf', '#dlStl', '#dlStls'].forEach(s => $(s).disabled = !ok);
   $('#dims').textContent = ok ? `${fmtLen(m.W)} × ${fmtLen(m.H)} × ${fmtLen(m.totalZ)}` : '–';
   $('#filmap').innerHTML = ok ? m.slots.map((h, i) => `<span><i style="background:${h}"></i><b>${i+1}</b> ${m.parts.filter(p => p.slot === i+1 && !p.sameAsBase).map(p => p.name).join(', ')}</span>`).join('') : '';
-  $('#msgs').innerHTML = ((m && m.msgs) || []).map(([k, t]) => `<div class="msg ${k}">${t}</div>`).join('');
+  const orient = m && m.parts ? [faceDown() ? ['info', 'Exports face down: the picture prints flat on the plate and the magnet pockets open on top (no supports). Press or glue the magnets in after printing.']
+    : ['warn', 'Raised colors export face up, so the pockets are bridged over from the plate. For a flat face and open pockets, choose Flat (inlaid) in step 3.']] : [];
+  $('#msgs').innerHTML = orient.concat((m && m.msgs) || []).map(([k, t]) => `<div class="msg ${k}">${t}</div>`).join('');
   if (rebuildUI || !$('#colorList').children.length) buildColorUI();
   drawBack(); renderPosTable();
 }
@@ -365,15 +367,27 @@ function thumbnail() {
   const url = renderer.domElement.toDataURL('image/png'); resize(); setSide(prev);
   const bin = atob(url.split(',')[1]), u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return u;
 }
-$('#dl3mf').onclick = () => { if (MODEL && MODEL.parts) save(make3MF(MODEL.parts, fname(), thumbnail()), fname() + '.3mf'); };
-$('#dlStl').onclick = () => { if (MODEL && MODEL.parts) save(new Blob([stlBytes(MODEL.parts.map(p => p.mesh))]), fname() + '.stl'); };
-$('#dlStls').onclick = () => { if (!MODEL || !MODEL.parts) return; const g = {}; MODEL.parts.forEach(p => (g[p.slot] = g[p.slot] || []).push(p));
+// Print orientation. Flat (inlaid) magnets export face down: the picture is the first layers on the plate (flat,
+// smooth face, color changes only in those few layers) and the magnet pockets open upward, so nothing needs
+// supports; press or glue the magnets in afterwards. Raised colors can't sit on the plate, so they export face up.
+const faceDown = () => S.top === 'flat';
+function flipMesh(M, Z) { // turn over about the X axis: (x, y, z) -> (x, -y, Z - z); a rotation, so windings stay valid
+  const o = new Mesh(); o.f = M.f.slice(); o.v = M.v.slice(); for (let k = 0; k < o.v.length; k += 3) { o.v[k+1] = -o.v[k+1]; o.v[k+2] = Z - o.v[k+2]; } return o;
+}
+function printParts(parts) {
+  if (!faceDown()) return parts;
+  let Z = 0; for (const p of parts) for (let k = 2; k < p.mesh.v.length; k += 3) Z = Math.max(Z, p.mesh.v[k]);
+  return parts.map(p => ({ ...p, mesh: flipMesh(p.mesh, Z) }));
+}
+$('#dl3mf').onclick = () => { if (MODEL && MODEL.parts) save(make3MF(printParts(MODEL.parts), fname(), thumbnail()), fname() + '.3mf'); };
+$('#dlStl').onclick = () => { if (MODEL && MODEL.parts) save(new Blob([stlBytes(printParts(MODEL.parts).map(p => p.mesh))]), fname() + '.stl'); };
+$('#dlStls').onclick = () => { if (!MODEL || !MODEL.parts) return; const g = {}; printParts(MODEL.parts).forEach(p => (g[p.slot] = g[p.slot] || []).push(p));
   save(zip(Object.entries(g).map(([s, ps]) => ({ name: `${fname()}_${s}_${ps.filter(p => !p.sameAsBase).map(p => p.name).join('+').replace(/\s+/g, '')}_${ps[0].hex.slice(1)}.stl`, data: stlBytes(ps.map(p => p.mesh)) }))), fname() + '_stls.zip'); };
 $('#fitTest').onclick = () => {
   const R = (S.magDia + S.extra) / 2, T = S.top === 'flat' ? S.thick - S.raised : S.thick, M = new Mesh();
   basePrism(M, [{ outer: circleRing(0, 0, R + 4, 96), holes: [] }], T, [{ x: 0, y: 0, r: R }], S.pocketDepth);
-  save(new Blob([stlBytes([M])]), `fit_test_${S.magDia}x${S.magThick}.stl`);
+  save(new Blob([stlBytes([flipMesh(M, T)])]), `fit_test_${S.magDia}x${S.magThick}.stl`); // pocket up, like the magnet
 };
 
-window.__mm = { S, camera, controls, compute: () => MODEL, make3MF, stlBytes, Mesh, prism, basePrism, circleRing, run, hex2rgb };
+window.__mm = { S, camera, controls, compute: () => MODEL, printParts, make3MF, stlBytes, Mesh, prism, basePrism, circleRing, run, hex2rgb };
 setStep(0); buildColorUI(); run();
