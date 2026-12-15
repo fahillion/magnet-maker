@@ -283,7 +283,9 @@ function stlBytes(meshes) {
   }
   return new Uint8Array(buf);
 }
-const uuid = () => crypto.randomUUID();
+// crypto.randomUUID exists only on https/localhost; the portal is plain http, so build a v4 UUID by hand
+const uuid = () => { const b = crypto.getRandomValues(new Uint8Array(16)); b[6] = (b[6] & 15) | 64; b[8] = (b[8] & 63) | 128;
+  const h = [...b].map(x => x.toString(16).padStart(2, '0')).join(''); return `${h.slice(0,8)}-${h.slice(8,12)}-${h.slice(12,16)}-${h.slice(16,20)}-${h.slice(20)}`; };
 const esc = s => String(s).replace(/[<>&"]/g, c => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;' }[c]));
 function make3MF(parts, title, thumb) {
   // Bambu Studio layout: one object made of parts (one per color), each part on its own filament slot.
