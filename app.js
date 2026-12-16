@@ -9,9 +9,9 @@ const S = {
   text: 'Hello', font: 'block', customFont: '', bands: 1, bandWidth: 2.5,
   textColors: ['#d62828', '#ffffff', '#1d3557', '#f4c430'],
   shape: 'silhouette', border: 2, round: 2, artScale: 100,
-  units: 'in', size: 76.2, thick: 6.35, raised: 0.8, top: 'flat',
-  magDia: 25, magThick: 4, extra: 0.3, pocketDepth: 4.3, pockets: null,
-  ncolors: 4, picEdits: [], baseIdx: -1, baseHex: '#ffffff',
+  units: 'in', size: 101.6, thick: 6.35, raised: 0.8, top: 'flat',
+  magDia: 20, magThick: 3, extra: 0.3, pocketDepth: 3.3, pockets: null,
+  ncolors: 6, picEdits: [], baseIdx: -1, baseHex: '#ffffff',
   stamp: true, stampLogo: true, stampText: 'DudeLabs', // maker's mark engraved on the back
 };
 const $ = s => document.querySelector(s);
@@ -179,7 +179,7 @@ segBind('#bandChips', 'bands', () => S.pockets = null);
 segBind('#topSeg', 'top');
 segBind('#unitSeg', 'units', syncAll);
 $$('#magChips button').forEach(b => b.onclick = () => { S.magDia = +b.dataset.d; S.magThick = +b.dataset.t; S.pocketDepth = +(S.magThick + 0.3).toFixed(2); syncAll(); $$('#magChips button').forEach(x => x.classList.toggle('on', x === b)); schedule(); });
-$('#magChips button').classList.add('on');
+$$('#magChips button').forEach(b => b.classList.toggle('on', +b.dataset.d === S.magDia && +b.dataset.t === S.magThick));
 $('#removeWhite').onchange = e => { S.removeWhite = e.target.checked; schedule(); };
 $('#text').oninput = e => { S.text = e.target.value; schedule(); };
 $('#font').onchange = e => { S.font = e.target.value; $('#customFontRow').hidden = S.font !== 'custom'; schedule(); };
