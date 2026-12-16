@@ -90,6 +90,50 @@ function kmeans(px, n, k) {
   const cnt = new Array(C.length).fill(0); for (let i = 0; i < n; i++) cnt[lab[i]]++;
   return C.map((c, i) => ({ c, n: cnt[i] })).filter(o => o.n > 0).sort((a, b) => b.n - a.n).map(o => o.c);
 }
+// Palette for flat-color art (posters, logos, clip art). Plain k-means spends colors on the blended pixels along every
+// edge and merges small but real colors (a yellow sun, a green lawn) into their neighbors. Instead: take only pixels
+// that sit inside a solid area (all 8 neighbors nearly the same), pick the most common of those colors that are
+// clearly different from each other, then refine on the solid pixels. Returns null for photos (too few solid pixels).
+function flatColors(d, w, h, k) {
+  const solid = [];
+  let opaque = 0;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const i = y*w + x; if (d[i*4+3] < 128) continue; opaque++;
+    if (x === 0 || y === 0 || x === w-1 || y === h-1) continue;
+    let ok = true;
+    for (let dy = -1; dy <= 1 && ok; dy++) for (let dx = -1; dx <= 1; dx++) {
+      const q = (i + dy*w + dx) * 4;
+      if (d[q+3] < 128 || Math.abs(d[q] - d[i*4]) > 10 || Math.abs(d[q+1] - d[i*4+1]) > 10 || Math.abs(d[q+2] - d[i*4+2]) > 10) { ok = false; break; }
+    }
+    if (ok) solid.push(i);
+  }
+  if (solid.length < 0.3 * opaque) return null;
+  const bins = new Map();
+  for (const i of solid) {
+    const r = d[i*4], g = d[i*4+1], b = d[i*4+2], key = (r >> 3) << 10 | (g >> 3) << 5 | (b >> 3);
+    let e = bins.get(key); if (!e) bins.set(key, e = [0, 0, 0, 0]);
+    e[0] += r; e[1] += g; e[2] += b; e[3]++;
+  }
+  const minN = Math.max(3, solid.length * 0.002), minD = 2500;  // minD ~ 20 levels apart in every channel
+  const C = [];
+  for (const e of [...bins.values()].sort((a, b) => b[3] - a[3])) {
+    if (C.length >= k || e[3] < minN) break;
+    const m = [e[0]/e[3], e[1]/e[3], e[2]/e[3]];
+    if (C.every(c => cdist(m, 0, c) > minD)) C.push(m);
+  }
+  if (C.length < 2) return null;
+  const px = new Float32Array(solid.length * 3); solid.forEach((i, j) => { px[j*3] = d[i*4]; px[j*3+1] = d[i*4+1]; px[j*3+2] = d[i*4+2]; });
+  const cnt = new Array(C.length).fill(0);
+  for (let it = 0; it < 6; it++) {
+    const acc = C.map(() => [0, 0, 0, 0]);
+    for (let j = 0; j < solid.length; j++) {
+      let b = 0, bd = Infinity; for (let c = 0; c < C.length; c++) { const dd = cdist(px, j*3, C[c]); if (dd < bd) { bd = dd; b = c; } }
+      const a = acc[b]; a[0] += px[j*3]; a[1] += px[j*3+1]; a[2] += px[j*3+2]; a[3]++;
+    }
+    for (let c = 0; c < C.length; c++) { cnt[c] = acc[c][3]; if (acc[c][3]) C[c] = [acc[c][0]/acc[c][3], acc[c][1]/acc[c][3], acc[c][2]/acc[c][3]]; }
+  }
+  return C.map((c, i) => ({ c, n: cnt[i] })).filter(o => o.n > 0).sort((a, b) => b.n - a.n).map(o => o.c);
+}
 let picCache = { key: null };
 export function prepPicture(S) {
   const key = [S.imgVer, S.removeWhite, S.whiteTol, S.ncolors].join('|');
@@ -110,7 +154,7 @@ export function prepPicture(S) {
   if (n === 0) { picCache = { key, empty: true }; return picCache; }
   const px = new Float32Array(n*3); let j = 0;
   for (let i = 0; i < w*h; i++) if (src[i*4+3] >= 128) { px[j++] = src[i*4]; px[j++] = src[i*4+1]; px[j++] = src[i*4+2]; }
-  const centers = kmeans(px, n, S.ncolors);
+  const centers = flatColors(src, w, h, S.ncolors) || kmeans(px, n, S.ncolors);
   const crop = { sx: Math.max(0, (x0 - 0.5) / sc), sy: Math.max(0, (y0 - 0.5) / sc) };
   crop.sw = Math.min(nw - crop.sx, (x1 - x0 + 2) / sc); crop.sh = Math.min(nh - crop.sy, (y1 - y0 + 2) / sc);
   picCache = { key, centers, crop, aspect: crop.sw / crop.sh, fresh: true };
