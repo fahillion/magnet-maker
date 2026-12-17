@@ -189,6 +189,8 @@ $('#love1').oninput = e => { S.love1 = e.target.value; S.pockets = null; loveNam
 $('#love2').oninput = e => { S.love2 = e.target.value; S.pockets = null; loveName(); schedule(); };
 $('#loveCaps').onchange = e => { S.loveCaps = e.target.checked; schedule(); };
 segBind('#loveSeg', 'loveLayout', () => S.pockets = null);
+// the bundled I ♥ font: redraw once it has loaded (the first draw may use the stand-in)
+document.fonts.load('100px "MM Bebas Neue"').then(() => { if (S.mode === 'love') schedule(); });
 segBind('#bandChips', 'bands', () => S.pockets = null);
 segBind('#topSeg', 'top');
 segBind('#unitSeg', 'units', syncAll);

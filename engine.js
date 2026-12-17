@@ -173,7 +173,12 @@ function fontSpec(S, px) { const f = S.font === 'custom' ? `bold PX "${(S.custom
 // "I" 1.28 tall, heart 1.43 x 1.62, 0.1 between rows. Drawn in two exact inks and fed through the picture pipeline
 // with a fixed palette (letters, heart); the black outline is the base, cut to the silhouette with a border.
 export const LOVE_INK = [[0, 0, 255], [255, 0, 0]];
-const LOVE_FONT = 'PX Impact, Haettenschweiler, "Arial Narrow Bold", "Arial Black", sans-serif';
+// Bebas Neue (bundled, vendor/fonts), the closest of 88 fonts to the reference lettering, made heavier by smearing it
+// sideways (thick stems without closing the G or the counters, which an even stroke does) plus a thin round-joined
+// stroke and corner rounding. Impact stands in until it has loaded.
+const LOVE_FONT = 'PX "MM Bebas Neue", Impact, Haettenschweiler, "Arial Narrow Bold", sans-serif';
+const LOVE_SMEAR = 0.03, LOVE_STROKE = 0.01, LOVE_TRACK = -0.02, LOVE_WIDEN = 1;   // per font size
+const loveFontReady = () => typeof document === 'undefined' || document.fonts.check('100px "MM Bebas Neue"');
 function heartPath(cx, x, y, w, h) { // heart in the box (x, y, w, h), point at the bottom
   cx.beginPath();
   cx.moveTo(x + w*0.5, y + h);
@@ -209,13 +214,24 @@ function roundLayer(cx, w, h, r) { // round every corner: blur the coverage, the
 export function prepLove(S) {
   const caps = s => S.loveCaps ? s.toUpperCase() : s;
   const lines = [S.love1, S.love2].map(s => caps((s || '').trim())).filter(Boolean);
-  const key = ['love2', lines.join('\n'), S.loveCaps, S.loveLayout].join('|');
+  const key = ['love5', lines.join('\n'), S.loveCaps, S.loveLayout, loveFontReady()].join('|');
   if (picCache.key === key) return picCache;
   const px = 220, f = LOVE_FONT.replace('PX', px + 'px');
-  const m = new OffscreenCanvas(10, 10).getContext('2d'); m.font = f;
-  const capH = m.measureText('H').actualBoundingBoxAscent;
+  const ready = loveFontReady(), lw = ready ? LOVE_STROKE * px : 0, sm = ready ? LOVE_SMEAR * px : 0;
+  // each line is drawn on its own canvas (thickened, widened, letters spaced so the stroke doesn't close the gaps),
+  // then measured from its pixels
+  const lineImg = s => {
+    const B = px * 1.4, cv = new OffscreenCanvas(Math.ceil((s.length + 2) * px * LOVE_WIDEN), Math.ceil(px * 2)), c = cv.getContext('2d', { willReadFrequently: true });
+    c.font = f; c.letterSpacing = (ready ? 2*sm + lw + LOVE_TRACK * px : 0) + 'px'; c.fillStyle = c.strokeStyle = '#000'; c.lineJoin = 'round'; c.lineWidth = lw;
+    c.scale(ready ? LOVE_WIDEN : 1, 1);
+    for (let o = -sm; o <= sm + 1e-6; o += Math.max(0.5, sm / 8)) { c.fillText(s, px * 0.3 + o, B); if (lw) c.strokeText(s, px * 0.3 + o, B); }
+    const d = c.getImageData(0, 0, cv.width, cv.height).data; let x0 = cv.width, x1 = -1, y0 = cv.height, y1 = -1;
+    for (let y = 0; y < cv.height; y++) for (let x = 0; x < cv.width; x++) if (d[(y*cv.width + x)*4 + 3] > 0) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+    return { cv, x0, y0, w: x1 - x0 + 1, h: y1 - y0 + 1, asc: B - y0, desc: y1 + 1 - B };
+  };
+  const capH = lineImg('H').asc;
   const Ih = 1.28*capH, Iw = 0.58*Ih, hh = 1.12*Ih, hw = 1.27*Ih, sp = 0.01*Ih, gap = 0.1*capH, wsp = 0.2*capH;
-  const met = s => { const t = m.measureText(s); return { s, w: t.actualBoundingBoxLeft + t.actualBoundingBoxRight, l: t.actualBoundingBoxLeft, a: Math.max(capH, t.actualBoundingBoxAscent), d: t.actualBoundingBoxDescent }; };
+  const met = s => { const t = lineImg(s); return { img: t, w: t.w, a: Math.max(capH, t.asc), d: Math.max(0, t.desc) }; };
   // rows of items: { I }, { heart }, { t: text metrics }; each item has a top (above its row's mid line) and a bottom
   const iItem = { I: true, w: Iw, top: Ih/2, bot: Ih/2 }, hItem = { heart: true, w: hw, top: hh/2 + 0.02*Ih, bot: hh/2 - 0.02*Ih };
   const tItem = s => { const t = met(s); return { t, w: t.w, top: t.a/2 + (t.a - capH)/2, bot: capH/2 + t.d }; };
@@ -232,7 +248,7 @@ export function prepLove(S) {
   H += Math.max(0, rowBot(rows[rows.length-1]) - rowBotL(rows[rows.length-1])) + Math.max(0, rowTop(rows[0]) - rowTopL(rows[0]));
   const cw = Math.ceil(W + 2*pad), ch = Math.ceil(H + 2*pad);
   const lc = new OffscreenCanvas(cw, ch), lx = lc.getContext('2d', { willReadFrequently: true });
-  lx.font = f; lx.textBaseline = 'alphabetic'; lx.fillStyle = '#000';
+  lx.fillStyle = '#000';
   const hearts = [];
   let y = pad + Math.max(0, rowTop(rows[0]) - rowTopL(rows[0]));
   for (const r of rows) {
@@ -241,7 +257,7 @@ export function prepLove(S) {
       if (i) x += it.t || r[i-1].t ? wsp : sp;
       if (it.I) slabI(lx, x, mid - Ih/2, Ih);
       else if (it.heart) hearts.push([x, mid - hh/2 - 0.02*Ih]);
-      else lx.fillText(it.t.s, x + it.t.l, mid + capH/2);
+      else { const g = it.t.img; lx.drawImage(g.cv, g.x0, g.y0, g.w, g.h, x, mid + capH/2 - g.asc, g.w, g.h); }
       x += it.w;
     });
     y = mid + rowBotL(r) + gap;

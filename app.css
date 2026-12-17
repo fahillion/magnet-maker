@@ -156,3 +156,6 @@ input[type=color]::-moz-color-swatch { border: 0; border-radius: 6px; }
 .toast.on { opacity: 1; transform: translateX(-50%); }
 [hidden] { display: none !important; }
 @media (max-width: 1000px) { body { overflow: auto; } .app { grid-template-columns: 1fr; height: auto; } #view { height: 60vh; } #side { max-height: none; } }
+
+/* I ♥ lettering (Bebas Neue, SIL Open Font License, see vendor/fonts/OFL.txt) */
+@font-face { font-family: "MM Bebas Neue"; src: url("vendor/fonts/BebasNeue-Regular.ttf") format("truetype"); font-display: block; }
