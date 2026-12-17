@@ -162,3 +162,8 @@ input[type=color]::-moz-color-swatch { border: 0; border-radius: 6px; }
 @font-face { font-family: "MM Lilita One"; src: url("vendor/fonts/LilitaOne-Latin.woff2") format("woff2"); font-display: block; }
 @font-face { font-family: "MM Londrina Solid"; font-weight: 900; src: url("vendor/fonts/LondrinaSolid-Black-Latin.woff2") format("woff2"); font-display: block; }
 @font-face { font-family: "MM Anton"; src: url("vendor/fonts/Anton-Latin.woff2") format("woff2"); font-display: block; }
+
+/* I ♥ emoji picker */
+.emojis { display: grid; grid-template-columns: repeat(auto-fill, minmax(34px, 1fr)); gap: 4px; margin-top: 8px; max-height: 190px; overflow-y: auto; }
+.emojis button { font: 20px "Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji", sans-serif; height: 34px; border: 1px solid var(--line2); border-radius: 8px; background: var(--raise); cursor: pointer; }
+.emojis button:hover { background: rgba(255,255,255,.08); }

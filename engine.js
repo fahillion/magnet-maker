@@ -216,25 +216,55 @@ function roundLayer(cx, w, h, r) { // round every corner: blur the coverage, the
   for (let i = 0; i < w*h; i++) { const on = a[i] >= 0.5; d[i*4] = LOVE_INK[0][0]; d[i*4+1] = LOVE_INK[0][1]; d[i*4+2] = LOVE_INK[0][2]; d[i*4+3] = on ? 255 : 0; }
   cx.putImageData(img, 0, 0);
 }
+const EMOJI_RE = /\p{Extended_Pictographic}|\p{Regional_Indicator}/u;
+function splitEmoji(s) { // runs of plain text and single emoji (a whole grapheme, so ZWJ sequences and flags stay together)
+  const out = [], seg = typeof Intl !== 'undefined' && Intl.Segmenter ? [...new Intl.Segmenter().segment(s)].map(x => x.segment) : [...s];
+  for (const g of seg) {
+    const emoji = EMOJI_RE.test(g);
+    if (!emoji && out.length && !out[out.length-1].emoji) out[out.length-1].s += g; else out.push({ s: g, emoji });
+  }
+  return out;
+}
+const EMOJI_FONT = '"Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji", "Twemoji Mozilla", sans-serif';
+function emojiImg(g, px) { // the emoji in color, cropped to its pixels
+  const cv = new OffscreenCanvas(Math.ceil(px * 3), Math.ceil(px * 2)), c = cv.getContext('2d', { willReadFrequently: true });
+  c.font = `${px}px ${EMOJI_FONT}`; c.textBaseline = 'middle'; c.fillText(g, px * 0.5, px);
+  const d = c.getImageData(0, 0, cv.width, cv.height).data; let x0 = cv.width, x1 = -1, y0 = cv.height, y1 = -1;
+  for (let y = 0; y < cv.height; y++) for (let x = 0; x < cv.width; x++) if (d[(y*cv.width + x)*4 + 3] > 0) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+  if (x1 < 0) { x0 = y0 = 0; x1 = y1 = 1; }
+  return { cv, x0, y0, w: x1 - x0 + 1, h: y1 - y0 + 1 };
+}
 export function prepLove(S) {
   const caps = s => S.loveCaps ? s.toUpperCase() : s;
   const lines = [S.love1, S.love2].map(s => caps((s || '').trim())).filter(Boolean);
   const LF = loveFont(S), ready = loveFontReady(S);
-  const key = ['love7', lines.join('\n'), S.loveCaps, S.loveLayout, S.loveFont, ready].join('|');
+  const key = ['love9', lines.join('\n'), S.loveCaps, S.loveLayout, S.loveFont, ready].join('|');
   if (picCache.key === key) return picCache;
   const px = 220, f = (ready ? LF.css : '400 PX Impact').replace('PX', px + 'px') + ', Impact, "Arial Narrow Bold", sans-serif';
   const lw = (ready ? LF.stroke : 0.025) * px;
   // each line is drawn on its own canvas (thickened, widened, letters spaced so the stroke doesn't close the gaps),
   // then measured from its pixels
+  // Emoji are drawn in color on a second canvas, sized to the letters, and turned into the magnet's three colors later.
+  let capH = 0;
   const lineImg = s => {
-    const B = px * 1.4, cv = new OffscreenCanvas(Math.ceil((s.length + 2) * px * 1.2), Math.ceil(px * 2)), c = cv.getContext('2d', { willReadFrequently: true });
+    const B = px * 1.4, cv = new OffscreenCanvas(Math.ceil((s.length + 2) * px * 1.4), Math.ceil(px * 2)), c = cv.getContext('2d', { willReadFrequently: true });
     c.font = f; c.letterSpacing = lw + 'px'; c.fillStyle = c.strokeStyle = '#000'; c.lineJoin = 'round'; c.lineWidth = lw;
-    c.fillText(s, px * 0.3, B); if (lw) c.strokeText(s, px * 0.3, B);
-    const d = c.getImageData(0, 0, cv.width, cv.height).data; let x0 = cv.width, x1 = -1, y0 = cv.height, y1 = -1;
-    for (let y = 0; y < cv.height; y++) for (let x = 0; x < cv.width; x++) if (d[(y*cv.width + x)*4 + 3] > 0) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
-    return { cv, x0, y0, w: x1 - x0 + 1, h: y1 - y0 + 1, asc: B - y0, desc: y1 + 1 - B };
+    let ce = null, x = px * 0.3;
+    for (const run of splitEmoji(s)) {
+      if (!run.emoji) { c.fillText(run.s, x, B); if (lw) c.strokeText(run.s, x, B); x += c.measureText(run.s).width; continue; }
+      const g = emojiImg(run.s, px), eh = (capH || px * 0.7) * 1.15, ew = g.w * eh / g.h, pad = 0.06 * (capH || px * 0.7);
+      if (!ce) ce = new OffscreenCanvas(cv.width, cv.height);
+      ce.getContext('2d').drawImage(g.cv, g.x0, g.y0, g.w, g.h, x + pad, B - (capH || px * 0.7) / 2 - eh / 2, ew, eh);
+      x += ew + 2 * pad;
+    }
+    let x0 = cv.width, x1 = -1, y0 = cv.height, y1 = -1;
+    for (const k of ce ? [cv, ce] : [cv]) {
+      const d = k.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, k.width, k.height).data;
+      for (let y = 0; y < k.height; y++) for (let xx = 0; xx < k.width; xx++) if (d[(y*k.width + xx)*4 + 3] > 0) { if (xx < x0) x0 = xx; if (xx > x1) x1 = xx; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+    }
+    return { cv, ce, x0, y0, w: x1 - x0 + 1, h: y1 - y0 + 1, asc: B - y0, desc: y1 + 1 - B };
   };
-  const capH = lineImg('H').asc;
+  capH = lineImg('H').asc;
   const Ih = 1.28*capH, Iw = 0.58*Ih, hh = 1.12*Ih, hw = 1.27*Ih, sp = 0.01*Ih, gap = 0.1*capH, wsp = 0.2*capH;
   const met = s => { const t = lineImg(s); return { img: t, w: t.w, a: Math.max(capH, t.asc), d: Math.max(0, t.desc) }; };
   // rows of items: { I }, { heart }, { t: text metrics }; each item has a top (above its row's mid line) and a bottom
@@ -254,6 +284,7 @@ export function prepLove(S) {
   const cw = Math.ceil(W + 2*pad), ch = Math.ceil(H + 2*pad);
   const lc = new OffscreenCanvas(cw, ch), lx = lc.getContext('2d', { willReadFrequently: true });
   lx.fillStyle = '#000';
+  const ec = new OffscreenCanvas(cw, ch), ex = ec.getContext('2d', { willReadFrequently: true }); let anyEmoji = false;
   const hearts = [];
   let y = pad + Math.max(0, rowTop(rows[0]) - rowTopL(rows[0]));
   for (const r of rows) {
@@ -262,7 +293,10 @@ export function prepLove(S) {
       if (i) x += it.t || r[i-1].t ? wsp : sp;
       if (it.I) slabI(lx, x, mid - Ih/2, Ih);
       else if (it.heart) hearts.push([x, mid - hh/2 - 0.02*Ih]);
-      else { const g = it.t.img; lx.drawImage(g.cv, g.x0, g.y0, g.w, g.h, x, mid + capH/2 - g.asc, g.w, g.h); }
+      else {
+        const g = it.t.img; lx.drawImage(g.cv, g.x0, g.y0, g.w, g.h, x, mid + capH/2 - g.asc, g.w, g.h);
+        if (g.ce) { ex.drawImage(g.ce, g.x0, g.y0, g.w, g.h, x, mid + capH/2 - g.asc, g.w, g.h); anyEmoji = true; }
+      }
       x += it.w;
     });
     y = mid + rowBotL(r) + gap;
@@ -270,6 +304,17 @@ export function prepLove(S) {
   roundLayer(lx, cw, ch, Math.max(1, Math.round(0.03*capH)));
   lx.fillStyle = `rgb(${LOVE_INK[1].join(',')})`;
   for (const [x, yy] of hearts) { heartPath(lx, x, yy, hw, hh); lx.fill(); }
+  if (anyEmoji) { // emoji into the three colors: red parts red, dark parts cut away (the black base shows), the rest white
+    const L = lx.getImageData(0, 0, cw, ch), E = ex.getImageData(0, 0, cw, ch), l = L.data, e = E.data;
+    for (let i = 0; i < l.length; i += 4) {
+      if (e[i+3] < 128) continue;
+      const r = e[i], g = e[i+1], b = e[i+2], lum = 0.299*r + 0.587*g + 0.114*b;
+      const ink = r > 150 && g < 0.5*r && b < 0.6*r ? LOVE_INK[1] : lum < 95 ? null : LOVE_INK[0];   // red, dark, light
+      if (!ink) { l[i+3] = 0; continue; }
+      l[i] = ink[0]; l[i+1] = ink[1]; l[i+2] = ink[2]; l[i+3] = 255;
+    }
+    lx.putImageData(L, 0, 0);
+  }
   lc.naturalWidth = cw; lc.naturalHeight = ch;
   picCache = { key, img: lc, centers: LOVE_INK.map(c => c.slice()), crop: { sx: 0, sy: 0, sw: cw, sh: ch }, aspect: cw / ch };
   return picCache;

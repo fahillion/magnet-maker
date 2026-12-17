@@ -69,7 +69,9 @@ location /magnets/ {
    **I ♥ …** makes the classic "I ♥ something" magnet: type one or two lines (I ♥ Lamp, I ♥ My Family), with
    "I ♥" above the text or in a row with it. Sticker look: white letters and a red heart on a
    black base cut to their outline. Letter style: Black Han Sans (default), Lilita One,
-   Londrina Solid Black, Anton or Impact.
+   Londrina Solid Black, Anton or Impact. Emoji can go in the text (type them or use "Add an emoji"); they print
+   in the same three colors: light parts white, reds red, dark parts cut away to the black base. They are drawn
+   with the computer's own emoji font, so they look a little different on Windows, Mac and Linux.
 2. **Shape**: silhouette (cut to the artwork's own outline) or a fixed shape, plus border and corner rounding.
 3. **Size**: longest side, base thickness, artwork height, and Flat (inlaid) or Raised colors.
 4. **Magnets**: magnet size, pocket depth, pocket positions (drag them in the back view), the maker's mark,

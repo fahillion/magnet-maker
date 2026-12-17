@@ -187,6 +187,14 @@ segBind('#modeSeg', 'mode', () => {
 function loveName() { if (S.fileName && S.fileName !== 'magnet' && !/^I_love/.test(S.fileName)) return; $('#fileName').value = S.fileName = ('I_love_' + [S.love1, S.love2].join(' ').trim()).replace(/[^\w-]+/g, '_').replace(/_+$/, ''); }
 $('#love1').oninput = e => { S.love1 = e.target.value; S.pockets = null; loveName(); schedule(); };
 $('#love2').oninput = e => { S.love2 = e.target.value; S.pockets = null; loveName(); schedule(); };
+// emoji picker: adds the emoji to the line typed in last (line 1 if none)
+const EMOJIS = '😀 😎 😍 😂 🙂 😜 👍 ⭐ ☀️ 🌙 ❄️ 🔥 ⚡ 🌈 ☁️ 🌲 🌵 🌻 🍎 🍕 🍔 🍩 ☕ 🍺 🐶 🐱 🐴 🐮 🐷 🐔 🦌 🐻 🐟 🦋 🏠 ⛪ 🏔️ ⛺ 🚜 🚗 ✈️ ⚽ 🏈 🏀 ⚾ 🎣 🎸 🎮 📚 🎄 🎃 🎁 🐾 💯 ✝️ 🦅 🍀 ⚓'.split(' ');
+let lastLove = $('#love1');
+$('#love1').onfocus = $('#love2').onfocus = e => lastLove = e.target;
+for (const em of EMOJIS) { const b = Object.assign(document.createElement('button'), { type: 'button', textContent: em, title: 'Add ' + em });
+  b.onclick = () => { const el = lastLove, at = el.selectionStart ?? el.value.length; el.value = (el.value.slice(0, at) + em + el.value.slice(el.selectionEnd ?? at)).slice(0, 24); el.dispatchEvent(new Event('input')); el.focus(); el.setSelectionRange(at + em.length, at + em.length); };
+  $('#emojiGrid').append(b); }
+$('#emojiBtn').onclick = () => $('#emojiGrid').hidden = !$('#emojiGrid').hidden;
 $('#loveCaps').onchange = e => { S.loveCaps = e.target.checked; schedule(); };
 segBind('#loveSeg', 'loveLayout', () => S.pockets = null);
 // I ♥ lettering font: load it, then redraw (the first draw may use the stand-in)
