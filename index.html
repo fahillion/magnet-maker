@@ -33,7 +33,7 @@
     <!-- 1 Artwork -->
     <div class="pane on" data-pane="0">
       <h2>Artwork</h2><p class="lead">Start from a picture or type some text.</p>
-      <div class="seg wide" id="modeSeg" style="margin-bottom:14px"><button data-v="picture" class="on">Picture</button><button data-v="text">Text</button></div>
+      <div class="seg wide" id="modeSeg" style="margin-bottom:14px"><button data-v="picture" class="on">Picture</button><button data-v="text">Text</button><button data-v="love">I ♥ …</button></div>
       <div id="picBox">
         <div class="drop" id="drop"><div id="dropInner">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="10" r="2"/><path d="m4 18 5-5 4 4 3-3 4 4"/></svg>
@@ -45,6 +45,16 @@
           <div data-field="speck"></div>
         </div>
         <button class="btn sm ghost" id="promptBtn">✦ Making the picture with AI? Copy a prompt</button>
+      </div>
+      <div id="loveBox" hidden>
+        <div class="group">
+          <div class="gt">I ♥ …</div>
+          <input type="text" id="love1" maxlength="20" value="Lamp" placeholder="What you love, e.g. My Family">
+          <input type="text" id="love2" maxlength="20" value="" placeholder="Second line (optional)" style="margin-top:8px">
+          <label class="row"><span>All capitals</span><span class="switch"><input type="checkbox" id="loveCaps" checked><i></i></span></label>
+          <div class="row"><span>Layout</span><div class="seg" id="loveSeg"><button data-v="stack" class="on">I ♥ above</button><button data-v="row">I ♥ in a row</button></div></div>
+          <p class="hint">Black letters and a red heart on a white base. Short words print best; you can change the colors in step 5.</p>
+        </div>
       </div>
       <div id="textBox" hidden>
         <div class="group">

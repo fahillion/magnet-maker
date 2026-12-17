@@ -66,6 +66,8 @@ location /magnets/ {
 
 1. **Artwork**: drop in a picture (logos, clip art and simple drawings work best) or type some text.
    "Smallest detail" sets how fine the outlines are; 0.4 mm matches one line from a 0.4 mm nozzle.
+   **I ♥ …** makes the classic "I ♥ something" magnet: type one or two lines (I ♥ Lamp, I ♥ My Family), with
+   "I ♥" above the text or in a row with it. Black letters, a red heart and a white rounded-rectangle base.
 2. **Shape**: silhouette (cut to the artwork's own outline) or a fixed shape, plus border and corner rounding.
 3. **Size**: longest side, base thickness, artwork height, and Flat (inlaid) or Raised colors.
 4. **Magnets**: magnet size, pocket depth, pocket positions (drag them in the back view), the maker's mark,

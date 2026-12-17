@@ -12,6 +12,7 @@ const S = {
   units: 'in', size: 101.6, thick: 6.35, raised: 0.8, top: 'flat',
   magDia: 20, magThick: 3, extra: 0.3, pocketDepth: 3.3, pockets: null,
   ncolors: 6, picEdits: [], baseIdx: -1, baseHex: '#ffffff',
+  love1: 'Lamp', love2: '', loveCaps: true, loveLayout: 'stack', loveColors: ['#000000', '#d62828'],
   stamp: true, stampLogo: true, stampText: 'DudeLabs', // maker's mark engraved on the back
 };
 const $ = s => document.querySelector(s);
@@ -174,7 +175,19 @@ function setStep(n) {
 $$('#steps button').forEach((b, i) => b.onclick = () => setStep(i));
 $('#back').onclick = () => setStep(step - 1); $('#next').onclick = () => setStep(step + 1);
 function segBind(sel, key, after) { $$(sel + ' button').forEach(b => b.onclick = () => { $$(sel + ' button').forEach(x => x.classList.toggle('on', x === b)); S[key] = isNaN(+b.dataset.v) ? b.dataset.v : +b.dataset.v; after && after(); schedule(); }); }
-segBind('#modeSeg', 'mode', () => { $('#picBox').hidden = S.mode !== 'picture'; $('#textBox').hidden = S.mode !== 'text'; $('#ncolorsBox').hidden = S.mode !== 'picture'; S.pockets = null; $('#emptyText').textContent = S.mode === 'picture' ? 'Add a picture to see your magnet here' : 'Type some text to see your magnet here'; });
+segBind('#modeSeg', 'mode', () => {
+  $('#picBox').hidden = S.mode !== 'picture'; $('#textBox').hidden = S.mode !== 'text'; $('#loveBox').hidden = S.mode !== 'love'; $('#ncolorsBox').hidden = S.mode !== 'picture'; S.pockets = null;
+  if (S.mode === 'love') { // classic card: white rounded rectangle with a margin (the outline shape would split the rows)
+    S.baseHex = '#ffffff'; loveName();
+    if (S.shape === 'silhouette') { $('#shapes button[data-v=rect]').click(); S.border = 5; S.round = 4; FIELDS.border.sync(); FIELDS.round.sync(); }
+  }
+  $('#emptyText').textContent = S.mode === 'picture' ? 'Add a picture to see your magnet here' : 'Type some text to see your magnet here';
+});
+function loveName() { if (S.fileName && S.fileName !== 'magnet' && !/^I_love/.test(S.fileName)) return; $('#fileName').value = S.fileName = ('I_love_' + [S.love1, S.love2].join(' ').trim()).replace(/[^\w-]+/g, '_').replace(/_+$/, ''); }
+$('#love1').oninput = e => { S.love1 = e.target.value; S.pockets = null; loveName(); schedule(); };
+$('#love2').oninput = e => { S.love2 = e.target.value; S.pockets = null; loveName(); schedule(); };
+$('#loveCaps').onchange = e => { S.loveCaps = e.target.checked; schedule(); };
+segBind('#loveSeg', 'loveLayout', () => S.pockets = null);
 segBind('#bandChips', 'bands', () => S.pockets = null);
 segBind('#topSeg', 'top');
 segBind('#unitSeg', 'units', syncAll);
@@ -238,7 +251,7 @@ function buildColorUI() {
   pal.forEach((p, i) => {
     const row = document.createElement('div'); row.className = 'colorrow';
     const ci = Object.assign(document.createElement('input'), { type: 'color', value: p.hex });
-    ci.oninput = () => { if (!pic) S.textColors[i] = ci.value; else S.picEdits[i] = { ...(S.picEdits[i] || {}), hex: ci.value }; schedule(false); };
+    ci.oninput = () => { if (S.mode === 'love') S.loveColors[i] = ci.value; else if (!pic) S.textColors[i] = ci.value; else S.picEdits[i] = { ...(S.picEdits[i] || {}), hex: ci.value }; schedule(false); };
     const pct = MODEL && MODEL.areaOf ? Math.round(100 * (MODEL.areaOf[i] || 0) / tot) : 0;
     const nm = document.createElement('div'); nm.className = 'nm';
     nm.innerHTML = `${p.name}${pic && i === S.baseIdx ? ' <small style="display:inline">· base</small>' : ''}<small>${p.hex.toUpperCase()} · ${pct}% of the art</small><div class="bar"><b style="width:${pct}%;background:${p.hex}"></b></div>`;

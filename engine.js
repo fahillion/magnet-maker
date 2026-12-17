@@ -168,6 +168,55 @@ const FONTS = {
   script: 'bold PX "Segoe Script", "Brush Script MT", cursive',
 };
 function fontSpec(S, px) { const f = S.font === 'custom' ? `bold PX "${(S.customFont || 'Arial').replace(/"/g, '')}", sans-serif` : FONTS[S.font]; return f.replace('PX', px + 'px'); }
+// "I ♥ ..." artwork: "I" and a heart on top, then one or two lines of the owner's text, drawn in exactly two flat colors
+// on a clear background and fed through the picture pipeline with a fixed palette (letters, heart).
+export const LOVE_INK = [[0, 0, 0], [214, 40, 40]];
+const LOVE_FONT = 'bold PX "American Typewriter", Rockwell, "Rockwell Extra Bold", Georgia, serif';
+function heartPath(cx, x, y, w, h) { // heart in the box (x, y, w, h), point at the bottom
+  cx.beginPath();
+  cx.moveTo(x + w/2, y + h);
+  cx.bezierCurveTo(x + w*0.18, y + h*0.72, x - w*0.02, y + h*0.45, x + w*0.02, y + h*0.24);
+  cx.bezierCurveTo(x + w*0.07, y - h*0.02, x + w*0.38, y - h*0.06, x + w/2, y + h*0.2);
+  cx.bezierCurveTo(x + w*0.62, y - h*0.06, x + w*0.93, y - h*0.02, x + w*0.98, y + h*0.24);
+  cx.bezierCurveTo(x + w*1.02, y + h*0.45, x + w*0.82, y + h*0.72, x + w/2, y + h);
+  cx.closePath();
+}
+export function prepLove(S) {
+  const caps = s => S.loveCaps ? s.toUpperCase() : s;
+  const lines = [S.love1, S.love2].map(s => caps((s || '').trim())).filter(Boolean);
+  const key = ['love', lines.join('\n'), S.loveCaps, S.loveLayout].join('|');
+  if (picCache.key === key) return picCache;
+  const px = 200, f = LOVE_FONT.replace('PX', px + 'px');
+  const m = new OffscreenCanvas(10, 10).getContext('2d'); m.font = f;
+  const capH = m.measureText('I').actualBoundingBoxAscent, gap = capH * 0.28;
+  const hh = capH * 1.08, hw = hh * 1.12, sp = capH * 0.32;           // heart size and the space around it
+  const met = s => { const t = m.measureText(s); return { s, w: t.actualBoundingBoxLeft + t.actualBoundingBoxRight, l: t.actualBoundingBoxLeft, a: Math.max(capH, t.actualBoundingBoxAscent), d: t.actualBoundingBoxDescent }; };
+  const iw = met('I');
+  // rows: a row is a list of items (text or heart) laid side by side
+  const rows = [];
+  const oneRow = S.loveLayout === 'row' || !lines.length;
+  if (oneRow) { const r = [{ t: iw }, { heart: true }]; if (lines[0]) r.push({ t: met(lines[0]) }); rows.push(r); if (lines[1]) rows.push([{ t: met(lines[1]) }]); }
+  else { rows.push([{ t: iw }, { heart: true }]); lines.forEach(s => rows.push([{ t: met(s) }])); }
+  const rowW = r => r.reduce((a, it, i) => a + (i ? sp : 0) + (it.heart ? hw : it.t.w), 0);
+  const rowA = r => Math.max(...r.map(it => it.heart ? hh : it.t.a)), rowD = r => Math.max(0, ...r.map(it => it.heart ? 0 : it.t.d));
+  const W = Math.max(...rows.map(rowW)), H = rows.reduce((a, r, i) => a + (i ? gap : 0) + rowA(r) + rowD(r), 0);
+  const pad = Math.ceil(px * 0.1), cw = Math.ceil(W + 2*pad), ch = Math.ceil(H + 2*pad);
+  const cv = new OffscreenCanvas(cw, ch), cx = cv.getContext('2d', { willReadFrequently: true });
+  cx.font = f; cx.textBaseline = 'alphabetic'; cx.textAlign = 'left';
+  const ink = c => `rgb(${c.join(',')})`;
+  let y = pad;
+  for (const r of rows) {
+    const a = rowA(r), base = y + a; let x = pad + (W - rowW(r)) / 2;
+    for (const it of r) {
+      if (it.heart) { cx.fillStyle = ink(LOVE_INK[1]); heartPath(cx, x, base - hh, hw, hh); cx.fill(); x += hw + sp; }
+      else { cx.fillStyle = ink(LOVE_INK[0]); cx.fillText(it.t.s, x + it.t.l, base); x += it.t.w + sp; }
+    }
+    y = base + rowD(r) + gap;
+  }
+  cv.naturalWidth = cw; cv.naturalHeight = ch;
+  picCache = { key, img: cv, centers: LOVE_INK.map(c => c.slice()), crop: { sx: 0, sy: 0, sw: cw, sh: ch }, aspect: cw / ch };
+  return picCache;
+}
 export function prepText(S) {
   const lines = S.text.split('\n'); if (!S.text.trim()) return { empty: true };
   const px = 200, lh = px * 1.12;
@@ -462,6 +511,7 @@ function solid(mask, G, smooth, build) {
 // ------------------------------------------------------------------ the model
 export function palette(S) {
   if (S.mode === 'text') return S.textColors.slice(0, S.bands + 1).map((hex, i) => ({ hex, raised: true, name: i ? 'Band ' + i : 'Letters' }));
+  if (S.mode === 'love') return S.loveColors.map((hex, i) => ({ hex, raised: true, name: i ? 'Heart' : 'Letters' }));
   const P = picCache.centers || [];
   return P.map((c, i) => { const e = S.picEdits[i] || {}; return { hex: e.hex || rgb2hex(c), raised: e.raised !== false, name: 'Color ' + (i+1), auto: rgb2hex(c) }; });
 }
@@ -553,7 +603,9 @@ export function compute(S) {
   const msgs = [];
   let src;
   if (S.mode === 'picture') { if (!S.img) return null; src = prepPicture(S); if (src.empty) return { msgs: [['bad', 'Nothing is left of the picture after removing the background. Lower the white tolerance or turn removal off.']] }; }
+  else if (S.mode === 'love') src = prepLove(S);
   else { src = prepText(S); if (src.empty) return null; }
+  const isPic = S.mode !== 'text', IMG = src.img || S.img;   // "I ♥" art goes through the picture path
   if (S.mode === 'picture' && src.fresh) { // new picture or color count: forget edits; a near-white color becomes the base
     src.fresh = false; S.picEdits = [];
     const p0 = palette(S), wi = p0.findIndex(p => { const [r,g,bb] = hex2rgb(p.hex); return r > 225 && g > 225 && bb > 225; });
@@ -568,7 +620,11 @@ export function compute(S) {
     const L = size - 2*b; k = Math.min((L - 2*e) / a, L - 2*e);
     if (S.shape === 'rect') k *= S.artScale / 100;
     const [bw, bh] = box(Math.min((L - 2*e) / a, L - 2*e)); W = bw + 2*b; H = bh + 2*b;
-    if (S.shape === 'rect') outline = [[-W/2, -H/2], [W/2, -H/2], [W/2, H/2], [-W/2, H/2]];
+    if (S.shape === 'rect') {
+      const minH = S.magDia + S.extra + 2*1.2 + 1;   // a wide, short card still gets room for the magnet pocket
+      if (H < minH) H = minH; if (W < minH) W = minH;
+      outline = [[-W/2, -H/2], [W/2, -H/2], [W/2, H/2], [-W/2, H/2]];
+    }
   } else if (S.shape === 'oval') {
     const L = size / Math.SQRT2 - 2*b; const k0 = Math.min((L - 2*e) / a, L - 2*e); const [bw, bh] = box(k0);
     W = Math.SQRT2 * (bw + 2*b); H = Math.SQRT2 * (bh + 2*b); k = k0 * S.artScale / 100;
@@ -591,13 +647,13 @@ export function compute(S) {
   cx.imageSmoothingEnabled = true; cx.imageSmoothingQuality = 'high';
   const lw = (aw - 2*e) / cell, lh = (ah - 2*e) / cell, c = src.crop;
   const [acx, acy] = toPx(0, artCy);
-  cx.drawImage(S.mode === 'text' ? src.canvas : S.img, c.sx, c.sy, c.sw, c.sh, acx - lw/2, acy - lh/2, lw, lh);
+  cx.drawImage(S.mode === 'text' ? src.canvas : IMG, c.sx, c.sy, c.sw, c.sh, acx - lw/2, acy - lh/2, lw, lh);
   const d = cx.getImageData(0, 0, w, h).data;
   let sil = null;
-  if (S.mode === 'picture') { const dd = new Uint8ClampedArray(d); floodBackground(dd, w, h, S.whiteTol); sil = new Uint8Array(w*h); for (let i = 0; i < w*h; i++) sil[i] = dd[i*4+3] >= 128 ? 1 : 0;
+  if (isPic) { const dd = new Uint8ClampedArray(d); floodBackground(dd, w, h, S.whiteTol); sil = new Uint8Array(w*h); for (let i = 0; i < w*h; i++) sil[i] = dd[i*4+3] >= 128 ? 1 : 0;
     if (S.removeWhite) d.set(dd); }
   let L = new Int16Array(w*h).fill(-1);
-  if (S.mode === 'picture') {
+  if (isPic) {
     // Label at up to 3x the grid resolution, then each cell takes the majority: blended edge pixels (anti-aliasing,
     // e.g. orange text on dark green reading as red) are outvoted instead of becoming speckles of a third color.
     const C = picCache.centers, f = Math.max(1, Math.min(3, Math.floor(c.sw / lw)));
@@ -605,7 +661,7 @@ export function compute(S) {
     if (f > 1) {
       const fx = new OffscreenCanvas(w*f, h*f).getContext('2d', { willReadFrequently: true });
       fx.imageSmoothingEnabled = true; fx.imageSmoothingQuality = 'high';
-      fx.drawImage(S.img, c.sx, c.sy, c.sw, c.sh, (acx - lw/2) * f, (acy - lh/2) * f, lw * f, lh * f);
+      fx.drawImage(IMG, c.sx, c.sy, c.sw, c.sh, (acx - lw/2) * f, (acy - lh/2) * f, lw * f, lh * f);
       sd = fx.getImageData(0, 0, w*f, h*f).data;
       if (S.removeWhite) floodBackground(sd, w*f, h*f, S.whiteTol);
     }
