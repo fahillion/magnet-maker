@@ -173,12 +173,12 @@ function fontSpec(S, px) { const f = S.font === 'custom' ? `bold PX "${(S.custom
 // "I" 1.28 tall, heart 1.43 x 1.62, 0.1 between rows. Drawn in two exact inks and fed through the picture pipeline
 // with a fixed palette (letters, heart); the black outline is the base, cut to the silhouette with a border.
 export const LOVE_INK = [[0, 0, 255], [255, 0, 0]];
-// Bebas Neue (bundled, vendor/fonts), the closest of 88 fonts to the reference lettering, made heavier by smearing it
-// sideways (thick stems without closing the G or the counters, which an even stroke does) plus a thin round-joined
-// stroke and corner rounding. Impact stands in until it has loaded.
-const LOVE_FONT = 'PX "MM Bebas Neue", Impact, Haettenschweiler, "Arial Narrow Bold", sans-serif';
-const LOVE_SMEAR = 0.03, LOVE_STROKE = 0.01, LOVE_TRACK = -0.02, LOVE_WIDEN = 1;   // per font size
-const loveFontReady = () => typeof document === 'undefined' || document.fonts.check('100px "MM Bebas Neue"');
+// Black Han Sans (bundled Latin subset, vendor/fonts): heavy by design and the best pixel overlap of 88 fonts with the
+// reference lettering, so it needs no thickening and keeps clear gaps; a thin round stroke softens the corners.
+// Impact stands in until it has loaded.
+const LOVE_FONT = 'PX "MM Black Han Sans", Impact, Haettenschweiler, "Arial Narrow Bold", sans-serif';
+const LOVE_SMEAR = 0, LOVE_STROKE = 0.01, LOVE_TRACK = 0, LOVE_WIDEN = 1;   // per font size
+const loveFontReady = () => typeof document === 'undefined' || document.fonts.check('100px "MM Black Han Sans"');
 function heartPath(cx, x, y, w, h) { // heart in the box (x, y, w, h), point at the bottom
   cx.beginPath();
   cx.moveTo(x + w*0.5, y + h);
@@ -214,7 +214,7 @@ function roundLayer(cx, w, h, r) { // round every corner: blur the coverage, the
 export function prepLove(S) {
   const caps = s => S.loveCaps ? s.toUpperCase() : s;
   const lines = [S.love1, S.love2].map(s => caps((s || '').trim())).filter(Boolean);
-  const key = ['love5', lines.join('\n'), S.loveCaps, S.loveLayout, loveFontReady()].join('|');
+  const key = ['love6', lines.join('\n'), S.loveCaps, S.loveLayout, loveFontReady()].join('|');
   if (picCache.key === key) return picCache;
   const px = 220, f = LOVE_FONT.replace('PX', px + 'px');
   const ready = loveFontReady(), lw = ready ? LOVE_STROKE * px : 0, sm = ready ? LOVE_SMEAR * px : 0;
