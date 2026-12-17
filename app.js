@@ -1,7 +1,7 @@
 // Magnet Maker UI: steps, 3D preview, pocket editor and file exports.
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { SHAPES, rawShape, compute, palette, autoPockets, Mesh, prism, basePrism, circleRing, hex2rgb } from './engine.js';
+import { SHAPES, rawShape, compute, palette, autoPockets, Mesh, prism, basePrism, circleRing, hex2rgb, LOVE_FONTS } from './engine.js';
 
 // ------------------------------------------------------------------ state (lengths in mm)
 const S = {
@@ -12,7 +12,7 @@ const S = {
   units: 'in', size: 101.6, thick: 6.35, raised: 0.8, top: 'flat',
   magDia: 20, magThick: 3, extra: 0.3, pocketDepth: 3.3, pockets: null,
   ncolors: 6, picEdits: [], baseIdx: -1, baseHex: '#ffffff',
-  love1: 'Lamp', love2: '', loveCaps: true, loveLayout: 'stack', loveColors: ['#ffffff', '#e31b23'],
+  love1: 'Lamp', love2: '', loveFont: 'blackhan', loveCaps: true, loveLayout: 'stack', loveColors: ['#ffffff', '#e31b23'],
   stamp: true, stampLogo: true, stampText: 'DudeLabs', // maker's mark engraved on the back
 };
 const $ = s => document.querySelector(s);
@@ -189,8 +189,12 @@ $('#love1').oninput = e => { S.love1 = e.target.value; S.pockets = null; loveNam
 $('#love2').oninput = e => { S.love2 = e.target.value; S.pockets = null; loveName(); schedule(); };
 $('#loveCaps').onchange = e => { S.loveCaps = e.target.checked; schedule(); };
 segBind('#loveSeg', 'loveLayout', () => S.pockets = null);
-// the bundled I ♥ font: redraw once it has loaded (the first draw may use the stand-in)
-document.fonts.load('100px "MM Black Han Sans"').then(() => { if (S.mode === 'love') schedule(); });
+// I ♥ lettering font: load it, then redraw (the first draw may use the stand-in)
+const loadLoveFont = () => document.fonts.load(LOVE_FONTS[S.loveFont].css.replace('PX', '100px'), 'ILOVE').then(() => { if (S.mode === 'love') schedule(); }).catch(() => {});
+for (const [k, f] of Object.entries(LOVE_FONTS)) $('#loveFont').append(new Option(f.label, k));
+$('#loveFont').value = S.loveFont;
+$('#loveFont').onchange = e => { S.loveFont = e.target.value; S.pockets = null; schedule(); loadLoveFont(); };
+loadLoveFont();
 segBind('#bandChips', 'bands', () => S.pockets = null);
 segBind('#topSeg', 'top');
 segBind('#unitSeg', 'units', syncAll);

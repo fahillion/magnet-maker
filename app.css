@@ -157,5 +157,8 @@ input[type=color]::-moz-color-swatch { border: 0; border-radius: 6px; }
 [hidden] { display: none !important; }
 @media (max-width: 1000px) { body { overflow: auto; } .app { grid-template-columns: 1fr; height: auto; } #view { height: 60vh; } #side { max-height: none; } }
 
-/* I ♥ lettering (Black Han Sans, Latin subset, SIL Open Font License, see vendor/fonts/OFL.txt) */
+/* I ♥ lettering fonts (Latin subsets from Google Fonts, SIL Open Font License, see vendor/fonts/OFL-*.txt) */
 @font-face { font-family: "MM Black Han Sans"; src: url("vendor/fonts/BlackHanSans-Latin.woff2") format("woff2"); font-display: block; }
+@font-face { font-family: "MM Lilita One"; src: url("vendor/fonts/LilitaOne-Latin.woff2") format("woff2"); font-display: block; }
+@font-face { font-family: "MM Londrina Solid"; font-weight: 900; src: url("vendor/fonts/LondrinaSolid-Black-Latin.woff2") format("woff2"); font-display: block; }
+@font-face { font-family: "MM Anton"; src: url("vendor/fonts/Anton-Latin.woff2") format("woff2"); font-display: block; }
