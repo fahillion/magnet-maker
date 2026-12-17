@@ -12,7 +12,7 @@ const S = {
   units: 'in', size: 101.6, thick: 6.35, raised: 0.8, top: 'flat',
   magDia: 20, magThick: 3, extra: 0.3, pocketDepth: 3.3, pockets: null,
   ncolors: 6, picEdits: [], baseIdx: -1, baseHex: '#ffffff',
-  love1: 'Lamp', love2: '', loveCaps: true, loveLayout: 'stack', loveColors: ['#000000', '#d62828'],
+  love1: 'Lamp', love2: '', loveCaps: true, loveLayout: 'stack', loveColors: ['#ffffff', '#e31b23'],
   stamp: true, stampLogo: true, stampText: 'DudeLabs', // maker's mark engraved on the back
 };
 const $ = s => document.querySelector(s);
@@ -177,9 +177,10 @@ $('#back').onclick = () => setStep(step - 1); $('#next').onclick = () => setStep
 function segBind(sel, key, after) { $$(sel + ' button').forEach(b => b.onclick = () => { $$(sel + ' button').forEach(x => x.classList.toggle('on', x === b)); S[key] = isNaN(+b.dataset.v) ? b.dataset.v : +b.dataset.v; after && after(); schedule(); }); }
 segBind('#modeSeg', 'mode', () => {
   $('#picBox').hidden = S.mode !== 'picture'; $('#textBox').hidden = S.mode !== 'text'; $('#loveBox').hidden = S.mode !== 'love'; $('#ncolorsBox').hidden = S.mode !== 'picture'; S.pockets = null;
-  if (S.mode === 'love') { // classic card: white rounded rectangle with a margin (the outline shape would split the rows)
-    S.baseHex = '#ffffff'; loveName();
-    if (S.shape === 'silhouette') { $('#shapes button[data-v=rect]').click(); S.border = 5; S.round = 4; FIELDS.border.sync(); FIELDS.round.sync(); }
+  if (S.mode === 'love') { // sticker look: white letters and red heart on a black base cut to their outline
+    S.baseHex = '#000000'; loveName();
+    if (S.shape !== 'silhouette') $('#shapes button[data-v=silhouette]').click();
+    S.border = 4; S.round = 3; FIELDS.border.sync(); FIELDS.round.sync();
   }
   $('#emptyText').textContent = S.mode === 'picture' ? 'Add a picture to see your magnet here' : 'Type some text to see your magnet here';
 });
