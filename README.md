@@ -111,10 +111,13 @@ down. Depth, margin and size limits are in `STAMP`, just above it.
 
 ## How it works
 
-1. **Picture**: downscaled; a plain white background is flood-filled away (optional); colors are reduced with
-   k-means. Each grid cell takes a majority vote over up to 3 x 3 source pixels, and a pixel that blends two
-   palette colors (an anti-aliased edge) goes to one of those two, so edges don't turn into specks of a third
-   color. Specks below the clean-up size merge into their neighbors. **Text**: drawn with a system font; outline
+1. **Picture**: a plain white background is flood-filled away (optional); the palette is taken from the picture's
+   flat areas, sampled at up to 640 px so a small solid color (a gold statue on a spire) still counts, with
+   k-means as the fallback for photos. Each source pixel is labeled, and a pixel that blends two palette colors
+   (an anti-aliased edge) goes to one of those two, so edges don't turn into specks of a third color. Drawn lines
+   thinner than "Smallest detail" (outlines, railings) are widened to it so they print instead of vanishing; then
+   each grid cell takes a majority vote over up to 3 x 3 pixels. Specks below the clean-up size merge into their
+   neighbors. **Text**: drawn with a system font; outline
    bands are grown with a distance transform.
 2. Everything is rasterized onto a grid whose cell is a third of "Smallest detail" (at most 900 cells across).
    The outside shape is a mask on the same grid; corner rounding is a morphological close and open of that mask,

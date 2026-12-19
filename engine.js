@@ -114,7 +114,7 @@ function flatColors(d, w, h, k) {
     let e = bins.get(key); if (!e) bins.set(key, e = [0, 0, 0, 0]);
     e[0] += r; e[1] += g; e[2] += b; e[3]++;
   }
-  const minN = Math.max(3, solid.length * 0.002), minD = 2500;  // minD ~ 20 levels apart in every channel
+  const minN = Math.max(6, solid.length * 0.0002), minD = 2500;  // a color needs 0.02% of the solid pixels; minD ~ 20 levels apart
   const C = [];
   for (const e of [...bins.values()].sort((a, b) => b[3] - a[3])) {
     if (C.length >= k || e[3] < minN) break;
@@ -139,7 +139,7 @@ export function prepPicture(S) {
   const key = [S.imgVer, S.removeWhite, S.whiteTol, S.ncolors].join('|');
   if (picCache.key === key) return picCache;
   const img = S.img, nw = img.naturalWidth, nh = img.naturalHeight;
-  const sc = Math.min(1, 260 / Math.max(nw, nh));
+  const sc = Math.min(1, 640 / Math.max(nw, nh));   // fine enough that a small, thin color (a gold angel) has solid pixels
   const w = Math.max(1, Math.round(nw*sc)), h = Math.max(1, Math.round(nh*sc));
   const cx = new OffscreenCanvas(w, h).getContext('2d', { willReadFrequently: true });
   cx.drawImage(img, 0, 0, w, h);
@@ -404,6 +404,50 @@ function openMask(m, w, h) { return ero3(dil3(dil3(ero3(m, w, h), w, h), w, h), 
 
 // Lines and gaps thinner than 3 cells can't be meshed (or printed) cleanly. Instead of dropping them (which let the
 // base color show through), hand each such cell to its neighboring color. -1 inside the base counts as a color too.
+// Thin lines (narrower than the smallest detail) would be absorbed into their neighbors. Real lines (outlines, stair
+// rails) are widened to the smallest detail instead so they print. Sampled finer than the grid (r > 1), a real line
+// is one at least 2 pixels wide; at grid detail, one that runs through a single surrounding color. Blended edges and
+// short bits are left to the cleanup.
+function boxMinMax(m, w, h, r, isMax) { // square erosion (min) or dilation (max) of a 0/1 mask, radius r, separable
+  const t = new Uint8Array(w*h), o = new Uint8Array(w*h);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { let v = isMax ? 0 : 1;
+    for (let k = -r; k <= r; k++) { const xx = x + k, b = xx < 0 || xx >= w ? (isMax ? 0 : 0) : m[y*w + xx]; if (isMax ? b : !b) { v = isMax ? 1 : 0; break; } } t[y*w+x] = v; }
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { let v = isMax ? 0 : 1;
+    for (let k = -r; k <= r; k++) { const yy = y + k, b = yy < 0 || yy >= h ? 0 : t[yy*w + x]; if (isMax ? b : !b) { v = isMax ? 1 : 0; break; } } o[y*w+x] = v; }
+  return o;
+}
+function thickenLines(L, w, h, minLen, r = 1) {
+  const labels = new Set(L); labels.delete(-1);
+  const line = new Int16Array(w*h).fill(-1), R = 2*r;
+  for (const q of labels) {
+    const m = new Uint8Array(w*h); for (let i = 0; i < w*h; i++) m[i] = L[i] === q ? 1 : 0;
+    const o = boxMinMax(boxMinMax(m, w, h, r, false), w, h, r, true);
+    for (let y = R; y < h-R; y++) for (let x = R; x < w-R; x++) {
+      const i = y*w + x; if (!m[i] || o[i]) continue;
+      if (r > 1) { // sampled finer than the grid: a drawn line is 2+ pixels wide, a blended edge about 1
+        if ((m[i+1] && m[i+w] && m[i+w+1]) || (m[i-1] && m[i+w] && m[i+w-1]) || (m[i+1] && m[i-w] && m[i-w+1]) || (m[i-1] && m[i-w] && m[i-w-1])) line[i] = q;
+        continue;
+      }
+      const cnt = new Map(); let tot = 0;  // at grid detail: only lines through one surrounding color
+      for (let dy = -R; dy <= R; dy += r) for (let dx = -R; dx <= R; dx += r) { const v = L[i + dy*w + dx]; if (v !== q) { cnt.set(v, (cnt.get(v) || 0) + 1); tot++; } }
+      let top = 0; for (const c of cnt.values()) top = Math.max(top, c);
+      if (tot && top >= 0.85 * tot) line[i] = q;
+    }
+  }
+  // keep only line pieces long enough to be drawn lines, not specks
+  const seen = new Uint8Array(w*h), keep = [];
+  for (let s = 0; s < w*h; s++) {
+    if (line[s] < 0 || seen[s]) continue;
+    const comp = [s]; seen[s] = 1;
+    for (let k = 0; k < comp.length; k++) { const i = comp[k], x = i % w;
+      for (const j of [i-1, i+1, i-w, i+w, i-w-1, i-w+1, i+w-1, i+w+1]) { if (j < 0 || j >= w*h || seen[j] || line[j] !== line[s] || Math.abs((j % w) - x) > 1) continue; seen[j] = 1; comp.push(j); } }
+    if (comp.length >= minLen) keep.push(...comp);
+  }
+  const grow = [];
+  for (const i of keep) { const q = line[i], x = i % w;
+    for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) { if (x + dx < 0 || x + dx >= w) continue; const j = i + dy*w + dx; if (j >= 0 && j < w*h && L[j] !== -1 && line[j] < 0) grow.push(j, q); } }
+  for (let k = 0; k < grow.length; k += 2) L[grow[k]] = grow[k+1];
+}
 function absorbThin(L, base, w, h) {
   for (let pass = 0; pass < 2; pass++) {
     const thin = new Uint8Array(w*h), labels = new Set();
@@ -758,7 +802,8 @@ export function compute(S) {
   if (isPic) {
     // Label at up to 3x the grid resolution, then each cell takes the majority: blended edge pixels (anti-aliasing,
     // e.g. orange text on dark green reading as red) are outvoted instead of becoming speckles of a third color.
-    const C = picCache.centers, f = Math.max(1, Math.min(3, Math.floor(c.sw / lw)));
+    // Sampled at (at least) the picture's own detail, so a 3-pixel line is still a line before it is judged.
+    const C = picCache.centers, f = Math.max(1, Math.min(3, Math.ceil(c.sw / lw - 0.15)));
     let sd = d;
     if (f > 1) {
       const fx = new OffscreenCanvas(w*f, h*f).getContext('2d', { willReadFrequently: true });
@@ -767,14 +812,14 @@ export function compute(S) {
       sd = fx.getImageData(0, 0, w*f, h*f).data;
       if (S.removeWhite) floodBackground(sd, w*f, h*f, S.whiteTol);
     }
-    const W2 = w*f, cnt = new Int32Array(C.length + 1), nearest = blendAwareNearest(C);
+    const W2 = w*f, H2 = h*f, cnt = new Int32Array(C.length + 1), nearest = blendAwareNearest(C);
+    const Lf = new Int16Array(W2*H2);
+    for (let j = 0; j < W2*H2; j++) Lf[j] = sd[j*4+3] < 128 ? -1 : nearest(sd, j*4);
+    // thin lines are widened to the smallest detail here, at full detail, so the vote below keeps them
+    if (S.keepLines !== false) thickenLines(Lf, W2, H2, Math.max(6, Math.round(f / cell)), Math.ceil((3*f - 1) / 2));
     for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
       cnt.fill(0);
-      for (let sy = 0; sy < f; sy++) for (let sx = 0; sx < f; sx++) {
-        const j = (y*f + sy) * W2 + x*f + sx;
-        if (sd[j*4+3] < 128) { cnt[0]++; continue; }
-        cnt[nearest(sd, j*4) + 1]++;
-      }
+      for (let sy = 0; sy < f; sy++) for (let sx = 0; sx < f; sx++) cnt[Lf[(y*f + sy) * W2 + x*f + sx] + 1]++;
       let best = 0; for (let q = 1; q <= C.length; q++) if (cnt[q] > cnt[best]) best = q;
       L[y*w+x] = best - 1;
     }
@@ -852,7 +897,7 @@ export function compute(S) {
   for (const p of parts) { let s = slots.findIndex(x => x.toLowerCase() === p.hex.toLowerCase()); if (s < 0) { slots.push(p.hex); s = slots.length - 1; } p.slot = s + 1; }
   if (minF < 0.4) msgs.push(['info', `Details down to ${minF.toFixed(2)} mm are kept. A 0.4 mm nozzle draws lines about 0.4 mm wide, so anything thinner may print blobby or drop out.`]);
   if (slots.length > 4) msgs.push(['info', `${slots.length} filaments: more than one 4-slot AMS holds.`]);
-  return { G, W, H, T, z1: T + hgt, parts, pockets, stamp: stamp && stamp.mask, base, pal, areaOf, baseIdx, slots, msgs, totalZ: flat ? S.thick : T + hgt };
+  return { G, L, W, H, T, z1: T + hgt, parts, pockets, stamp: stamp && stamp.mask, base, pal, areaOf, baseIdx, slots, msgs, totalZ: flat ? S.thick : T + hgt };
 }
 function pocketOk(p, r, polys) {
   const wall = 1.2, outer = polys.find(q => inPoly([p.x, p.y], q.outer)); if (!outer) return false;
