@@ -115,11 +115,15 @@ down. Depth, margin and size limits are in `STAMP`, just above it.
    flat areas, sampled at up to 640 px so a small solid color (a gold statue on a spire) still counts, with
    k-means as the fallback for photos. Each source pixel is labeled, and a pixel that blends two palette colors
    (an anti-aliased edge) goes to one of those two, so edges don't turn into specks of a third color. Drawn lines
-   thinner than "Smallest detail" (outlines, railings) are widened to it so they print instead of vanishing; then
+   thinner than "Smallest detail" (outlines, railings) are widened to it around their center line, so they print
+   instead of vanishing without getting fatter than needed; then
    each grid cell takes a majority vote over up to 3 x 3 pixels. Specks below the clean-up size merge into their
    neighbors. **Text**: drawn with a system font; outline
    bands are grown with a distance transform.
-2. Everything is rasterized onto a grid whose cell is a third of "Smallest detail" (at most 900 cells across).
+2. Everything is rasterized onto a grid whose cell is a fifth of "Smallest detail" (at most 1400 cells across), so
+   straight edges stay straight and corners and line ends stay square. Slivers and gaps thinner than the smallest
+   detail are handed to their neighbors. Reading the picture is cached, so moving a magnet or changing a color is
+   quicker than loading a new picture.
    The outside shape is a mask on the same grid; corner rounding is a morphological close and open of that mask,
    so it rounds any shape, including silhouettes.
 3. Each mask is lightly blurred and traced with marching squares, with crossing points interpolated along the
